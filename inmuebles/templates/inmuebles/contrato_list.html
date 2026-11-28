@@ -1,0 +1,73 @@
+{% extends "inmuebles/base.html" %}
+{% block title %}Contratos · OP Agente Inmobiliario{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap gap-2 justify-content-between align-items-center mb-3">
+  <h1 class="h3 mb-0">{% if solo_alertas %}Contratos vencidos o por vencer{% else %}Contratos{% endif %}</h1>
+  <div class="d-flex gap-2">
+    {% if solo_alertas %}
+      <a class="btn btn-outline-secondary" href="{% url 'contrato_list' %}">Ver todos los contratos</a>
+    {% else %}
+      <a class="btn btn-outline-secondary" href="?alertas=1">Ver solo alertas</a>
+    {% endif %}
+    <a class="btn btn-primary" href="{% url 'contrato_create' %}">+ Registrar contrato</a>
+  </div>
+</div>
+
+<p class="text-muted">El sistema avisa {{ dias_aviso }} días (3 meses) antes del vencimiento de cada contrato.</p>
+
+<form method="get" class="card card-body shadow-sm mb-3">
+  {% if solo_alertas %}<input type="hidden" name="alertas" value="1">{% endif %}
+  <div class="row g-2">
+    <div class="col-md"><input class="form-control" type="search" name="q" value="{{ q }}" placeholder="Buscar por nombre del contrato o dirección del inmueble"></div>
+    <div class="col-auto"><button class="btn btn-outline-primary" type="submit">Buscar</button></div>
+    {% if q %}<div class="col-auto"><a class="btn btn-outline-secondary" href="{% url 'contrato_list' %}{% if solo_alertas %}?alertas=1{% endif %}">Limpiar</a></div>{% endif %}
+  </div>
+</form>
+
+<div class="card shadow-sm">
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead class="table-light">
+        <tr><th>Contrato</th><th>Inmueble</th><th>Vencimiento</th><th>Estado</th><th>Documento</th><th></th></tr>
+      </thead>
+      <tbody>
+      {% for c in contratos %}
+        <tr>
+          <td>{{ c.nombre }}</td>
+          <td>{% if c.inmueble %}<a href="{% url 'inmueble_detail' c.inmueble.pk %}">{{ c.inmueble.direccion }}</a>{% else %}<span class="text-muted">Independiente</span>{% endif %}</td>
+          <td>{{ c.fecha_vencimiento|date:"d/m/Y" }}</td>
+          <td><span class="badge {% if c.estado == 'vencida' %}text-bg-danger{% elif c.estado == 'por_vencer' %}text-bg-warning{% else %}text-bg-success{% endif %}">{{ c.estado_texto }}</span></td>
+          <td>{% if c.archivo %}<a href="{{ c.archivo.url }}" target="_blank" rel="noopener">Ver</a>{% else %}<span class="text-muted">—</span>{% endif %}</td>
+          <td class="text-end text-nowrap">
+            <a class="btn btn-sm btn-outline-primary" href="{% url 'contrato_update' c.pk %}">Editar</a>
+            <form method="post" action="{% url 'contrato_delete' c.pk %}" class="d-inline"
+                  onsubmit="return confirm('¿Eliminar este contrato?');">
+              {% csrf_token %}
+              <button class="btn btn-sm btn-outline-danger" type="submit">Eliminar</button>
+            </form>
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="6" class="text-center text-muted py-4">
+          {% if solo_alertas %}No hay contratos vencidos ni por vencer.{% elif q %}No hay contratos que coincidan con la búsqueda.{% else %}Aún no hay contratos registrados.{% endif %}
+        </td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% if is_paginated %}
+<nav class="mt-3">
+  <ul class="pagination justify-content-center">
+    {% if page_obj.has_previous %}
+      <li class="page-item"><a class="page-link" href="?{% if solo_alertas %}alertas=1&{% endif %}{% if q %}q={{ q|urlencode }}&{% endif %}page={{ page_obj.previous_page_number }}">Anterior</a></li>
+    {% endif %}
+    <li class="page-item disabled"><span class="page-link">Página {{ page_obj.number }} de {{ page_obj.paginator.num_pages }}</span></li>
+    {% if page_obj.has_next %}
+      <li class="page-item"><a class="page-link" href="?{% if solo_alertas %}alertas=1&{% endif %}{% if q %}q={{ q|urlencode }}&{% endif %}page={{ page_obj.next_page_number }}">Siguiente</a></li>
+    {% endif %}
+  </ul>
+</nav>
+{% endif %}
+{% endblock %}

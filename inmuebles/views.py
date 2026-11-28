@@ -21,15 +21,29 @@ from django.views.generic import CreateView, DeleteView, DetailView, ListView, U
 from . import ficha, formato
 from .forms import (
     BusquedaInmuebleForm, DocumentoSubirForm, FotografiaSubirForm, InmuebleForm, OfertaFormSet,
-    PolizaForm, PropietarioForm,
+    ContratoForm, PolizaForm, PropietarioForm,
 )
-from .models import Documento, Fotografia, Inmueble, OfertaComercial, Poliza, Propietario
+from .models import Contrato, Documento, Fotografia, Inmueble, OfertaComercial, Poliza, Propietario
 
 
 def polizas_en_alerta():
     """Pólizas vencidas o que vencen en los próximos días (ver formato.DIAS_AVISO_POLIZA)."""
     limite = timezone.localdate() + timedelta(days=formato.DIAS_AVISO_POLIZA)
     return Poliza.objects.filter(fecha_vencimiento__lte=limite)
+
+
+def contratos_en_alerta():
+    """Contratos vencidos o que vencen en los próximos días (ver formato.DIAS_AVISO_CONTRATO)."""
+    limite = timezone.localdate() + timedelta(days=formato.DIAS_AVISO_CONTRATO)
+    return Contrato.objects.filter(fecha_vencimiento__lte=limite)
+
+
+def _borrar_archivo_reemplazado(modelo, objeto, archivo_anterior):
+    """Si se reemplazó o se quitó el documento al editar, borra el archivo viejo del disco."""
+    anterior = archivo_anterior.name if archivo_anterior else ""
+    nuevo = objeto.archivo.name if objeto.archivo else ""
+    if anterior and anterior != nuevo:
+        archivo_anterior.storage.delete(anterior)
 
 
 # ----------------------------- INMUEBLES -----------------------------
@@ -154,6 +168,11 @@ class InmuebleDetailView(LoginRequiredMixin, DetailView):
             polizas.append({"obj": p, "estado": estado, "texto": texto})
         ctx["polizas"] = polizas
         ctx["polizas_alerta"] = sum(1 for p in polizas if p["estado"] != "vigente")
+        contratos = []
+        for c in obj.contratos.order_by("fecha_vencimiento"):
+            estado, dias, texto = formato.estado_contrato(c.fecha_vencimiento, hoy)
+            contratos.append({"obj": c, "estado": estado, "texto": texto})
+        ctx["contratos"] = contratos
         return ctx
 
 
@@ -430,57 +449,79 @@ class DocumentoEliminarView(LoginRequiredMixin, View):
 
 # ------------------------------ PÓLIZAS ------------------------------
 
-class PolizaCreateView(LoginRequiredMixin, CreateView):
+class _PolizaDestinoMixin:
+    """Después de guardar o eliminar: al inmueble si la póliza tiene uno; si no, a la lista de pólizas."""
+
+    @staticmethod
+    def destino(inmueble_id):
+        if inmueble_id:
+            return reverse_lazy("inmueble_detail", args=[inmueble_id])
+        return reverse_lazy("poliza_alertas") + "?todas=1"
+
+
+class PolizaCreateView(LoginRequiredMixin, _PolizaDestinoMixin, CreateView):
+    """Registra una póliza. Con pk, desde el detalle de un inmueble; sin pk, póliza independiente."""
+
     model = Poliza
     form_class = PolizaForm
     template_name = "inmuebles/poliza_form.html"
 
     def dispatch(self, request, *args, **kwargs):
-        self.inmueble = get_object_or_404(Inmueble, pk=kwargs["pk"])
+        self.inmueble = get_object_or_404(Inmueble, pk=kwargs["pk"]) if "pk" in kwargs else None
         return super().dispatch(request, *args, **kwargs)
 
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs["con_inmueble"] = self.inmueble is None
+        return kwargs
+
     def form_valid(self, form):
-        form.instance.inmueble = self.inmueble
+        if self.inmueble:
+            form.instance.inmueble = self.inmueble
         messages.success(self.request, "La póliza se registró correctamente.")
         return super().form_valid(form)
 
     def get_success_url(self):
-        return reverse_lazy("inmueble_detail", args=[self.inmueble.pk])
+        return self.destino(self.object.inmueble_id)
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["titulo"] = "Registrar póliza"
         ctx["inmueble"] = self.inmueble
+        ctx["volver"] = self.destino(self.inmueble.pk if self.inmueble else None)
         return ctx
 
 
-class PolizaUpdateView(LoginRequiredMixin, UpdateView):
+class PolizaUpdateView(LoginRequiredMixin, _PolizaDestinoMixin, UpdateView):
     model = Poliza
     form_class = PolizaForm
     template_name = "inmuebles/poliza_form.html"
 
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        # Una póliza de un inmueble conserva su inmueble; una independiente puede asociarse después.
+        kwargs["con_inmueble"] = self.object.inmueble_id is None
+        return kwargs
+
     def form_valid(self, form):
         archivo_anterior = Poliza.objects.get(pk=self.object.pk).archivo
-        anterior = archivo_anterior.name if archivo_anterior else ""
         respuesta = super().form_valid(form)
-        # Si se reemplazó o se quitó el documento, borra el archivo viejo del disco
-        nuevo = self.object.archivo.name if self.object.archivo else ""
-        if anterior and anterior != nuevo:
-            archivo_anterior.storage.delete(anterior)
+        _borrar_archivo_reemplazado(Poliza, self.object, archivo_anterior)
         messages.success(self.request, "Los cambios de la póliza se guardaron correctamente.")
         return respuesta
 
     def get_success_url(self):
-        return reverse_lazy("inmueble_detail", args=[self.object.inmueble_id])
+        return self.destino(self.object.inmueble_id)
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["titulo"] = "Editar póliza"
         ctx["inmueble"] = self.object.inmueble
+        ctx["volver"] = self.destino(self.object.inmueble_id)
         return ctx
 
 
-class PolizaEliminarView(LoginRequiredMixin, View):
+class PolizaEliminarView(LoginRequiredMixin, _PolizaDestinoMixin, View):
     http_method_names = ["post"]
 
     def post(self, request, pk):
@@ -490,7 +531,7 @@ class PolizaEliminarView(LoginRequiredMixin, View):
             poliza.archivo.delete(save=False)  # borra el archivo del disco
         poliza.delete()
         messages.success(request, "La póliza se eliminó.")
-        return redirect("inmueble_detail", pk=inmueble_pk)
+        return redirect(self.destino(inmueble_pk))
 
 
 class PolizaAlertasView(LoginRequiredMixin, ListView):
@@ -515,6 +556,86 @@ class PolizaAlertasView(LoginRequiredMixin, ListView):
         ctx["todas"] = self.request.GET.get("todas") == "1"
         ctx["dias_aviso"] = formato.DIAS_AVISO_POLIZA
         return ctx
+
+
+# ------------------------------ CONTRATOS ------------------------------
+
+class ContratoListView(LoginRequiredMixin, ListView):
+    """Contratos con su estado de vencimiento (aviso 90 días antes). Con ?alertas=1, solo los que requieren atención."""
+
+    template_name = "inmuebles/contrato_list.html"
+    context_object_name = "contratos"
+    paginate_by = 25
+
+    def get_queryset(self):
+        qs = contratos_en_alerta() if self.request.GET.get("alertas") == "1" else Contrato.objects.all()
+        q = self.request.GET.get("q", "").strip()
+        if q:
+            qs = qs.filter(Q(nombre__icontains=q) | Q(inmueble__direccion__icontains=q))
+        return qs.select_related("inmueble").order_by("fecha_vencimiento")
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        hoy = timezone.localdate()
+        for c in ctx["contratos"]:
+            c.estado, _, c.estado_texto = formato.estado_contrato(c.fecha_vencimiento, hoy)
+        ctx["solo_alertas"] = self.request.GET.get("alertas") == "1"
+        ctx["q"] = self.request.GET.get("q", "").strip()
+        ctx["dias_aviso"] = formato.DIAS_AVISO_CONTRATO
+        return ctx
+
+
+class ContratoCreateView(LoginRequiredMixin, CreateView):
+    model = Contrato
+    form_class = ContratoForm
+    template_name = "inmuebles/contrato_form.html"
+    success_url = reverse_lazy("contrato_list")
+
+    def get_initial(self):
+        inicial = super().get_initial()
+        if self.request.GET.get("inmueble", "").isdigit():
+            inicial["inmueble"] = self.request.GET["inmueble"]
+        return inicial
+
+    def form_valid(self, form):
+        messages.success(self.request, "El contrato se registró correctamente.")
+        return super().form_valid(form)
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["titulo"] = "Registrar contrato"
+        return ctx
+
+
+class ContratoUpdateView(LoginRequiredMixin, UpdateView):
+    model = Contrato
+    form_class = ContratoForm
+    template_name = "inmuebles/contrato_form.html"
+    success_url = reverse_lazy("contrato_list")
+
+    def form_valid(self, form):
+        archivo_anterior = Contrato.objects.get(pk=self.object.pk).archivo
+        respuesta = super().form_valid(form)
+        _borrar_archivo_reemplazado(Contrato, self.object, archivo_anterior)
+        messages.success(self.request, "Los cambios del contrato se guardaron correctamente.")
+        return respuesta
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["titulo"] = "Editar contrato"
+        return ctx
+
+
+class ContratoEliminarView(LoginRequiredMixin, View):
+    http_method_names = ["post"]
+
+    def post(self, request, pk):
+        contrato = get_object_or_404(Contrato, pk=pk)
+        if contrato.archivo:
+            contrato.archivo.delete(save=False)  # borra el archivo del disco
+        contrato.delete()
+        messages.success(request, "El contrato se eliminó.")
+        return redirect("contrato_list")
 
 
 # ---------------------------- FICHA EN PDF ----------------------------

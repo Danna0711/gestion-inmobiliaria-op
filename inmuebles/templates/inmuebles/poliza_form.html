@@ -4,7 +4,8 @@
 <div class="card shadow-sm col-md-8 col-lg-6 mx-auto">
   <div class="card-body">
     <h1 class="h4 mb-1">{{ titulo }}</h1>
-    <p class="text-muted small mb-3">Inmueble: {{ inmueble }}</p>
+    {% if inmueble %}<p class="text-muted small mb-3">Inmueble: {{ inmueble }}</p>
+    {% else %}<p class="text-muted small mb-3">Puedes asociarla a un inmueble o registrarla como póliza independiente. El sistema avisa 1 mes antes del vencimiento.</p>{% endif %}
     <form method="post" enctype="multipart/form-data" novalidate>
       {% csrf_token %}
       {% for campo in form %}
@@ -18,7 +19,7 @@
       {% endfor %}
       <div class="d-flex gap-2">
         <button class="btn btn-primary" type="submit">Guardar</button>
-        <a class="btn btn-outline-secondary" href="{% url 'inmueble_detail' inmueble.pk %}">Cancelar</a>
+        <a class="btn btn-outline-secondary" href="{{ volver }}">Cancelar</a>
       </div>
     </form>
   </div>

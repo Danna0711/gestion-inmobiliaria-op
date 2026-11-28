@@ -27,8 +27,43 @@
         <a class="nav-link{% if ruta == '/' or '/inmuebles/' in ruta %} active{% endif %}" href="{% url 'inmueble_list' %}">Inmuebles</a>
         <a class="nav-link{% if '/propietarios/' in ruta %} active{% endif %}" href="{% url 'propietario_list' %}">Propietarios</a>
         <a class="nav-link{% if '/polizas/' in ruta %} active{% endif %}" href="{% url 'poliza_alertas' %}">Pólizas</a>
+        <a class="nav-link{% if '/contratos/' in ruta %} active{% endif %}" href="{% url 'contrato_list' %}">Contratos</a>
         {% endwith %}
         <a class="nav-link" href="/admin/">Administración</a>
+      </div>
+      <div class="dropdown me-3" id="campana-notificaciones">
+        <button class="btn btn-link nav-link position-relative px-2" type="button" data-bs-toggle="dropdown"
+                aria-expanded="false" aria-label="Notificaciones de vencimiento{% if alertas_total %}: {{ alertas_total }}{% endif %}"
+                title="Vencimientos de pólizas y contratos">
+          <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M8 16a2 2 0 0 0 2-2H6a2 2 0 0 0 2 2zm.995-14.901a1 1 0 1 0-1.99 0A5.002 5.002 0 0 0 3 6c0 1.098-.5 6-2 7h14c-1.5-1-2-5.902-2-7 0-2.42-1.72-4.44-4.005-4.901z"/>
+          </svg>
+          {% if alertas_total %}
+          <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill {% if alertas_vencidas %}text-bg-danger{% else %}text-bg-warning{% endif %}">{{ alertas_total }}</span>
+          {% endif %}
+        </button>
+        <div class="dropdown-menu dropdown-menu-end shadow p-0" style="width: 360px; max-width: 90vw;">
+          <div class="px-3 py-2 border-bottom fw-semibold">Vencimientos</div>
+          {% for a in alertas_campana %}
+            <a class="dropdown-item py-2 border-bottom text-wrap" href="{{ a.url }}">
+              <div class="d-flex justify-content-between gap-2">
+                <span class="small text-muted">{{ a.tipo }}</span>
+                <span class="badge {% if a.estado == 'vencida' %}text-bg-danger{% else %}text-bg-warning{% endif %}">{{ a.texto }}</span>
+              </div>
+              <div class="fw-semibold">{{ a.nombre }}</div>
+              <div class="small text-muted">{{ a.detalle }}</div>
+            </a>
+          {% empty %}
+            <div class="px-3 py-3 text-muted small">No hay pólizas ni contratos vencidos o por vencer.</div>
+          {% endfor %}
+          {% if alertas_total > alertas_campana|length %}
+            <div class="px-3 pt-2 small text-muted">Y {{ alertas_total|add:"-8" }} más.</div>
+          {% endif %}
+          <div class="d-flex justify-content-between px-3 py-2 small">
+            <a href="{% url 'poliza_alertas' %}">Pólizas en alerta ({{ alertas_polizas|default:0 }})</a>
+            <a href="{% url 'contrato_list' %}?alertas=1">Contratos en alerta ({{ alertas_contratos|default:0 }})</a>
+          </div>
+        </div>
       </div>
       <form method="post" action="{% url 'logout' %}" class="d-flex align-items-center gap-2 mb-0 py-2 py-md-0">
         {% csrf_token %}

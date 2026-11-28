@@ -134,7 +134,12 @@ class Documento(models.Model):
 
 
 class Poliza(models.Model):
-    inmueble = models.ForeignKey(Inmueble, on_delete=models.CASCADE, related_name="polizas", verbose_name="Inmueble")
+    # El inmueble es opcional: la empresa también administra pólizas independientes (ACT17).
+    inmueble = models.ForeignKey(
+        Inmueble, on_delete=models.CASCADE, related_name="polizas", verbose_name="Inmueble",
+        blank=True, null=True,
+    )
+    tomador = models.CharField(max_length=150, blank=True, verbose_name="Tomador o asegurado")
     nombre_poliza = models.CharField(max_length=100, verbose_name="Nombre de la póliza")
     valor = models.DecimalField(max_digits=12, decimal_places=2, verbose_name="Valor de la póliza")
     fecha_vencimiento = models.DateField(verbose_name="Fecha de vencimiento")
@@ -147,7 +152,28 @@ class Poliza(models.Model):
         ordering = ["fecha_vencimiento"]
 
     def __str__(self):
-        return f"{self.nombre_poliza} - {self.inmueble}"
+        return f"{self.nombre_poliza} - {self.inmueble or self.tomador or 'Póliza independiente'}"
+
+
+class Contrato(models.Model):
+    """Contrato de la empresa, atado o no a un inmueble (ACT17). Se avisa 90 días antes de vencer."""
+
+    nombre = models.CharField(max_length=150, verbose_name="Nombre del contrato")
+    fecha_vencimiento = models.DateField(verbose_name="Fecha de vencimiento")
+    inmueble = models.ForeignKey(
+        Inmueble, on_delete=models.SET_NULL, related_name="contratos", verbose_name="Inmueble",
+        blank=True, null=True,
+    )
+    archivo = models.FileField(upload_to="contratos/", blank=True, null=True, verbose_name="Documento del contrato")
+    fecha_registro = models.DateTimeField(auto_now_add=True, verbose_name="Fecha de registro")
+
+    class Meta:
+        verbose_name = "contrato"
+        verbose_name_plural = "contratos"
+        ordering = ["fecha_vencimiento"]
+
+    def __str__(self):
+        return self.nombre
 
 
 class OfertaComercial(models.Model):

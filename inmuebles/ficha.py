@@ -247,16 +247,14 @@ def _aplicar_marca_de_agua(pdf):
     """Superpone la marca de agua en todas las páginas del PDF."""
     if OPACIDAD_MARCA <= 0 or not MARCA_DE_AGUA.exists():
         return pdf
-    lector = PdfReader(io.BytesIO(pdf))
-    escritor = PdfWriter()
+    # Las páginas se copian primero al escritor y se modifican ahí (exigido desde pypdf 7).
+    escritor = PdfWriter(clone_from=PdfReader(io.BytesIO(pdf)))
     marcas = {}  # una sola marca por tamaño de página, compartida por todas las páginas
-    for pagina in lector.pages:
+    for pagina in escritor.pages:
         tamano = (float(pagina.mediabox.width), float(pagina.mediabox.height))
         if tamano not in marcas:
             marcas[tamano] = _pagina_marca_de_agua(*tamano)
         pagina.merge_page(marcas[tamano])
-        escritor.add_page(pagina)
-    for pagina in escritor.pages:
         pagina.compress_content_streams()  # mantiene el PDF liviano
     escritor.compress_identical_objects()
     salida = io.BytesIO()

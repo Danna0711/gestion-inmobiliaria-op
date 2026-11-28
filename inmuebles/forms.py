@@ -2,7 +2,7 @@ from django import forms
 from django.forms import BaseInlineFormSet, inlineformset_factory
 
 from .formato import ETIQUETAS, ETIQUETAS_OFERTA
-from .models import Documento, Inmueble, OfertaComercial, Poliza, Propietario
+from .models import Contrato, Documento, Inmueble, OfertaComercial, Poliza, Propietario
 
 
 class BootstrapFormMixin:
@@ -208,10 +208,87 @@ class DocumentoSubirForm(forms.Form):
 
 # ------------------------------- PÓLIZAS -------------------------------
 
-class PolizaForm(BootstrapFormMixin, forms.ModelForm):
+def validar_documento_adjunto(archivo):
+    """Valida el formato y el tamaño de un documento adjunto (pólizas y contratos)."""
+    # Si no se subió uno nuevo (o se marcó "borrar"), no hay nada que validar
+    if not archivo or not hasattr(archivo, "size") or not hasattr(archivo, "content_type"):
+        return archivo
+    extension = archivo.name.rsplit(".", 1)[-1].lower() if "." in archivo.name else ""
+    if extension not in EXTENSIONES_DOCUMENTO:
+        raise forms.ValidationError(
+            f"«{archivo.name}» no es un formato permitido (usa PDF, Word, Excel, JPG o PNG)."
+        )
+    if archivo.size > TAMANO_MAXIMO_DOCUMENTO:
+        raise forms.ValidationError(
+            f"El documento «{archivo.name}» supera el tamaño máximo de 15 MB."
+        )
+    return archivo
+
+
+class _InmuebleOpcionalMixin:
+    """Muestra el inmueble como una lista opcional: se puede dejar sin inmueble."""
+
+    texto_sin_inmueble = "Sin inmueble"
+
+    def preparar_inmueble(self, con_inmueble):
+        if not con_inmueble:
+            self.fields.pop("inmueble", None)
+            return
+        campo = self.fields["inmueble"]
+        campo.required = False
+        campo.empty_label = self.texto_sin_inmueble
+        campo.queryset = Inmueble.objects.select_related("propietario").order_by("direccion")
+        campo.label = "Inmueble (opcional)"
+
+
+class PolizaForm(_InmuebleOpcionalMixin, BootstrapFormMixin, forms.ModelForm):
+    """Póliza de un inmueble o independiente (con_inmueble=False cuando se registra desde un inmueble)."""
+
+    texto_sin_inmueble = "Sin inmueble (póliza independiente)"
+
     class Meta:
         model = Poliza
-        exclude = ["inmueble"]
+        fields = ["inmueble", "tomador", "nombre_poliza", "valor", "fecha_vencimiento", "numero_contrato", "archivo"]
+        widgets = {
+            "fecha_vencimiento": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
+            "archivo": forms.ClearableFileInput(
+                attrs={"accept": ".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png"}
+            ),
+        }
+
+    def __init__(self, *args, con_inmueble=True, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.preparar_inmueble(con_inmueble)
+        self.aplicar_estilos()
+        self.fields["tomador"].label = "Tomador o asegurado (opcional)"
+        self.fields["archivo"].label = "Documento de la póliza (opcional)"
+        self.fields["archivo"].help_text = "PDF, Word, Excel, JPG o PNG, hasta 15 MB."
+
+    def clean_archivo(self):
+        return validar_documento_adjunto(self.cleaned_data.get("archivo"))
+
+    def clean_valor(self):
+        valor = self.cleaned_data["valor"]
+        if valor < 0:
+            raise forms.ValidationError("El valor de la póliza no puede ser negativo.")
+        return valor
+
+    def clean(self):
+        datos = super().clean()
+        # Una póliza independiente debe decir de quién es
+        if "inmueble" in self.fields and not datos.get("inmueble") and not datos.get("tomador"):
+            self.add_error("tomador", "Escribe el tomador o asegurado, o elige el inmueble de la póliza.")
+        return datos
+
+
+# ------------------------------ CONTRATOS ------------------------------
+
+class ContratoForm(_InmuebleOpcionalMixin, BootstrapFormMixin, forms.ModelForm):
+    texto_sin_inmueble = "Sin inmueble (contrato independiente)"
+
+    class Meta:
+        model = Contrato
+        fields = ["nombre", "fecha_vencimiento", "inmueble", "archivo"]
         widgets = {
             "fecha_vencimiento": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
             "archivo": forms.ClearableFileInput(
@@ -221,31 +298,14 @@ class PolizaForm(BootstrapFormMixin, forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.preparar_inmueble(True)
         self.aplicar_estilos()
-        self.fields["archivo"].label = "Documento de la póliza (opcional)"
+        self.fields["nombre"].widget.attrs["placeholder"] = "Ej.: Arrendamiento local Calle 80, Consignación bodega Funza"
+        self.fields["archivo"].label = "Documento del contrato (opcional)"
         self.fields["archivo"].help_text = "PDF, Word, Excel, JPG o PNG, hasta 15 MB."
 
     def clean_archivo(self):
-        archivo = self.cleaned_data.get("archivo")
-        # Si no se subió uno nuevo (o se marcó "borrar"), no hay nada que validar
-        if not archivo or not hasattr(archivo, "size") or not hasattr(archivo, "content_type"):
-            return archivo
-        extension = archivo.name.rsplit(".", 1)[-1].lower() if "." in archivo.name else ""
-        if extension not in EXTENSIONES_DOCUMENTO:
-            raise forms.ValidationError(
-                f"«{archivo.name}» no es un formato permitido (usa PDF, Word, Excel, JPG o PNG)."
-            )
-        if archivo.size > TAMANO_MAXIMO_DOCUMENTO:
-            raise forms.ValidationError(
-                f"El documento «{archivo.name}» supera el tamaño máximo de 15 MB."
-            )
-        return archivo
-
-    def clean_valor(self):
-        valor = self.cleaned_data["valor"]
-        if valor < 0:
-            raise forms.ValidationError("El valor de la póliza no puede ser negativo.")
-        return valor
+        return validar_documento_adjunto(self.cleaned_data.get("archivo"))
 
 
 # --------------------------- BÚSQUEDA Y FILTROS ---------------------------

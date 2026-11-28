@@ -15,6 +15,14 @@
   <a class="btn btn-sm btn-outline-dark" href="{% url 'poliza_alertas' %}">Ver pólizas</a>
 </div>
 {% endif %}
+{% if alertas_contratos %}
+<div class="alert alert-warning d-flex justify-content-between align-items-center">
+  <span>
+    {% if alertas_contratos == 1 %}Hay 1 contrato vencido o próximo a vencer.{% else %}Hay {{ alertas_contratos }} contratos vencidos o próximos a vencer.{% endif %}
+  </span>
+  <a class="btn btn-sm btn-outline-dark" href="{% url 'contrato_list' %}?alertas=1">Ver contratos</a>
+</div>
+{% endif %}
 
 {% with f=form_busqueda %}
 <form method="get" class="card card-body shadow-sm mb-3" novalidate>

@@ -96,10 +96,11 @@ def fecha(valor):
 
 # ------------------------------ PÓLIZAS ------------------------------
 
-DIAS_AVISO_POLIZA = 30  # una póliza "por vencer" es la que vence en 30 días o menos
+DIAS_AVISO_POLIZA = 30  # una póliza "por vencer" es la que vence en 30 días (1 mes) o menos
+DIAS_AVISO_CONTRATO = 90  # un contrato "por vencer" es el que vence en 90 días (3 meses) o menos
 
 
-def estado_poliza(fecha_vencimiento, hoy):
+def estado_vencimiento(fecha_vencimiento, hoy, dias_aviso):
     """Devuelve (estado, dias, texto). estado: 'vencida', 'por_vencer' o 'vigente'.
 
     dias es la diferencia entre la fecha de vencimiento y hoy (negativo si ya venció).
@@ -107,12 +108,23 @@ def estado_poliza(fecha_vencimiento, hoy):
     dias = (fecha_vencimiento - hoy).days
     if dias < 0:
         n = -dias
-        return "vencida", dias, "Vencida hace 1 día" if n == 1 else f"Vencida hace {n} días"
+        return "vencida", dias, "Vencido hace 1 día" if n == 1 else f"Vencido hace {n} días"
     if dias == 0:
         return "por_vencer", dias, "Vence hoy"
-    if dias <= DIAS_AVISO_POLIZA:
+    if dias <= dias_aviso:
         return "por_vencer", dias, "Vence en 1 día" if dias == 1 else f"Vence en {dias} días"
     return "vigente", dias, "Vigente"
+
+
+def estado_poliza(fecha_vencimiento, hoy):
+    """Estado de una póliza: aviso 30 días antes del vencimiento."""
+    estado, dias, texto = estado_vencimiento(fecha_vencimiento, hoy, DIAS_AVISO_POLIZA)
+    return estado, dias, texto.replace("Vencido", "Vencida")
+
+
+def estado_contrato(fecha_vencimiento, hoy):
+    """Estado de un contrato: aviso 90 días antes del vencimiento."""
+    return estado_vencimiento(fecha_vencimiento, hoy, DIAS_AVISO_CONTRATO)
 
 
 # ------------------------- OFERTAS COMERCIALES -------------------------

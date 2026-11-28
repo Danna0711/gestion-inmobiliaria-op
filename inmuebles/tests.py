@@ -1481,3 +1481,175 @@ class RendimientoListadosTests(TestCase):
         self._crear_propietarios(12, 2)
         muchas, _ = self._consultas(reverse("inmueble_list"))
         self.assertEqual(pocas, muchas)
+
+
+# ---------------------- ACT17: pólizas independientes, contratos y avisos ----------------------
+
+from . import formato as formato_act17
+from .models import Contrato, Poliza
+
+
+@override_settings(MEDIA_ROOT=MEDIA_TEMPORAL)
+class PolizaIndependienteTests(TestCase):
+    """La empresa puede registrar pólizas sin inmueble, identificadas por el tomador."""
+
+    def setUp(self):
+        self.client.force_login(get_user_model().objects.create_user("polind", password="clave-segura-123"))
+        self.vence = (timezone.localdate() + timedelta(days=200)).isoformat()
+
+    def test_registrar_poliza_sin_inmueble(self):
+        resp = self.client.post(reverse("poliza_create_independiente"), {
+            "tomador": "Carlos Pérez", "nombre_poliza": "Arrendamiento", "valor": "500000",
+            "fecha_vencimiento": self.vence, "archivo": pdf_de_prueba("poliza.pdf"),
+        })
+        self.assertRedirects(resp, reverse("poliza_alertas") + "?todas=1")
+        poliza = Poliza.objects.get()
+        self.assertIsNone(poliza.inmueble)
+        self.assertEqual(poliza.tomador, "Carlos Pérez")
+        self.assertTrue(poliza.archivo)
+
+    def test_sin_inmueble_exige_tomador(self):
+        resp = self.client.post(reverse("poliza_create_independiente"), {
+            "nombre_poliza": "Arrendamiento", "valor": "500000", "fecha_vencimiento": self.vence,
+        })
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Escribe el tomador o asegurado")
+        self.assertFalse(Poliza.objects.exists())
+
+    def test_poliza_independiente_se_puede_asociar_a_un_inmueble(self):
+        poliza = Poliza.objects.create(tomador="Ana", nombre_poliza="Hogar", valor=1, fecha_vencimiento=timezone.localdate())
+        propietario = Propietario.objects.create(nombre_completo="P", numero_identificacion="71", numero_contacto="1")
+        inmueble = Inmueble.objects.create(propietario=propietario, ciudad="Chía", tipo_inmueble="casa",
+                                           direccion="Calle 9", valor_transaccion=1)
+        resp = self.client.post(reverse("poliza_update", args=[poliza.pk]), {
+            "inmueble": inmueble.pk, "tomador": "Ana", "nombre_poliza": "Hogar", "valor": "1",
+            "fecha_vencimiento": self.vence,
+        })
+        self.assertRedirects(resp, reverse("inmueble_detail", args=[inmueble.pk]))
+        poliza.refresh_from_db()
+        self.assertEqual(poliza.inmueble, inmueble)
+
+    def test_listado_muestra_la_poliza_independiente_con_acciones(self):
+        poliza = Poliza.objects.create(tomador="Luisa Gómez", nombre_poliza="SURA", valor=1,
+                                       fecha_vencimiento=timezone.localdate() + timedelta(days=5))
+        resp = self.client.get(reverse("poliza_alertas"))
+        self.assertContains(resp, "Luisa Gómez")
+        self.assertContains(resp, "Póliza independiente")
+        self.assertContains(resp, reverse("poliza_update", args=[poliza.pk]))
+
+    def test_eliminar_poliza_independiente_vuelve_al_listado(self):
+        poliza = Poliza.objects.create(tomador="X", nombre_poliza="Y", valor=1, fecha_vencimiento=timezone.localdate())
+        resp = self.client.post(reverse("poliza_delete", args=[poliza.pk]))
+        self.assertRedirects(resp, reverse("poliza_alertas") + "?todas=1")
+        self.assertFalse(Poliza.objects.exists())
+
+
+@override_settings(MEDIA_ROOT=MEDIA_TEMPORAL)
+class ContratoTests(TestCase):
+    """Sección de contratos: con o sin inmueble y aviso 90 días antes del vencimiento."""
+
+    def setUp(self):
+        self.client.force_login(get_user_model().objects.create_user("contr", password="clave-segura-123"))
+        propietario = Propietario.objects.create(nombre_completo="P", numero_identificacion="72", numero_contacto="1")
+        self.inmueble = Inmueble.objects.create(propietario=propietario, ciudad="Funza", tipo_inmueble="bodega",
+                                                direccion="Calle 1", valor_transaccion=1)
+        self.hoy = timezone.localdate()
+
+    def test_registrar_contrato_independiente_con_documento(self):
+        resp = self.client.post(reverse("contrato_create"), {
+            "nombre": "Arrendamiento local", "fecha_vencimiento": (self.hoy + timedelta(days=400)).isoformat(),
+            "archivo": pdf_de_prueba("contrato.pdf"),
+        })
+        self.assertRedirects(resp, reverse("contrato_list"))
+        contrato = Contrato.objects.get()
+        self.assertIsNone(contrato.inmueble)
+        self.assertTrue(contrato.archivo.name.startswith("contratos/"))
+
+    def test_registrar_contrato_de_un_inmueble_y_verlo_en_su_detalle(self):
+        resp = self.client.get(reverse("contrato_create") + f"?inmueble={self.inmueble.pk}")
+        self.assertEqual(resp.context["form"].initial["inmueble"], str(self.inmueble.pk))
+        self.client.post(reverse("contrato_create"), {
+            "nombre": "Consignación bodega", "fecha_vencimiento": (self.hoy + timedelta(days=60)).isoformat(),
+            "inmueble": self.inmueble.pk,
+        })
+        detalle = self.client.get(reverse("inmueble_detail", args=[self.inmueble.pk]))
+        self.assertContains(detalle, "Consignación bodega")
+        self.assertContains(detalle, "Vence en 60 días")
+
+    def test_rechaza_documento_no_permitido(self):
+        resp = self.client.post(reverse("contrato_create"), {
+            "nombre": "X", "fecha_vencimiento": self.hoy.isoformat(),
+            "archivo": pdf_de_prueba("virus.exe", b"MZ"),
+        })
+        self.assertEqual(resp.status_code, 200)
+        self.assertFalse(Contrato.objects.exists())
+
+    def test_editar_y_eliminar_contrato_borra_el_archivo(self):
+        self.client.post(reverse("contrato_create"), {
+            "nombre": "A", "fecha_vencimiento": self.hoy.isoformat(), "archivo": pdf_de_prueba("a.pdf"),
+        })
+        contrato = Contrato.objects.get()
+        ruta = contrato.archivo.path
+        self.client.post(reverse("contrato_update", args=[contrato.pk]), {
+            "nombre": "A renovado", "fecha_vencimiento": (self.hoy + timedelta(days=365)).isoformat(),
+        })
+        contrato.refresh_from_db()
+        self.assertEqual(contrato.nombre, "A renovado")
+        self.client.post(reverse("contrato_delete", args=[contrato.pk]))
+        self.assertFalse(Contrato.objects.exists())
+        import os
+        self.assertFalse(os.path.exists(ruta))
+
+    def test_aviso_de_contratos_90_dias_y_de_polizas_30_dias(self):
+        self.assertEqual(formato_act17.estado_contrato(self.hoy + timedelta(days=90), self.hoy)[0], "por_vencer")
+        self.assertEqual(formato_act17.estado_contrato(self.hoy + timedelta(days=91), self.hoy)[0], "vigente")
+        self.assertEqual(formato_act17.estado_poliza(self.hoy + timedelta(days=30), self.hoy)[0], "por_vencer")
+        self.assertEqual(formato_act17.estado_poliza(self.hoy + timedelta(days=31), self.hoy)[0], "vigente")
+        self.assertEqual(formato_act17.estado_contrato(self.hoy - timedelta(days=1), self.hoy)[2], "Vencido hace 1 día")
+        self.assertEqual(formato_act17.estado_poliza(self.hoy - timedelta(days=1), self.hoy)[2], "Vencida hace 1 día")
+
+    def test_filtro_solo_alertas_y_busqueda(self):
+        Contrato.objects.create(nombre="Próximo", fecha_vencimiento=self.hoy + timedelta(days=80))
+        Contrato.objects.create(nombre="Lejano", fecha_vencimiento=self.hoy + timedelta(days=300))
+        nombres = lambda resp: [c.nombre for c in resp.context["contratos"]]  # la campana también lista «Próximo»
+        self.assertEqual(nombres(self.client.get(reverse("contrato_list") + "?alertas=1")), ["Próximo"])
+        self.assertEqual(nombres(self.client.get(reverse("contrato_list") + "?q=lejano")), ["Lejano"])
+
+    def test_campana_lista_los_vencimientos_mas_urgentes_primero(self):
+        Contrato.objects.create(nombre="Contrato urgente", fecha_vencimiento=self.hoy + timedelta(days=80))
+        Poliza.objects.create(tomador="T", nombre_poliza="Póliza vencida", valor=1, fecha_vencimiento=self.hoy - timedelta(days=2))
+        Poliza.objects.create(tomador="T", nombre_poliza="Póliza lejana", valor=1, fecha_vencimiento=self.hoy + timedelta(days=100))
+        resp = self.client.get(reverse("propietario_list"))  # la campana está en todas las pantallas
+        avisos = resp.context["alertas_campana"]
+        self.assertEqual([a["nombre"] for a in avisos], ["Póliza vencida", "Contrato urgente"])
+        self.assertEqual(resp.context["alertas_total"], 2)
+        self.assertEqual(resp.context["alertas_vencidas"], 1)
+        self.assertContains(resp, 'id="campana-notificaciones"')
+        self.assertContains(resp, "Vencida hace 2 días")
+        self.assertContains(resp, "Vence en 80 días")
+        self.assertNotContains(resp, "Póliza lejana")
+
+    def test_campana_sin_vencimientos(self):
+        resp = self.client.get(reverse("inmueble_list"))
+        self.assertEqual(resp.context["alertas_total"], 0)
+        self.assertContains(resp, "No hay pólizas ni contratos vencidos o por vencer.")
+
+    def test_campana_muestra_maximo_ocho_y_avisa_cuantos_faltan(self):
+        for i in range(10):
+            Contrato.objects.create(nombre=f"C{i}", fecha_vencimiento=self.hoy + timedelta(days=i))
+        resp = self.client.get(reverse("inmueble_list"))
+        self.assertEqual(len(resp.context["alertas_campana"]), 8)
+        self.assertEqual(resp.context["alertas_campana"][0]["nombre"], "C0")
+        self.assertContains(resp, "Y 2 más.")
+
+    def test_listado_de_inmuebles_muestra_aviso_de_contratos(self):
+        Contrato.objects.create(nombre="C", fecha_vencimiento=self.hoy + timedelta(days=10))
+        resp = self.client.get(reverse("inmueble_list"))
+        self.assertContains(resp, "Hay 1 contrato vencido o próximo a vencer.")
+
+    def test_contratos_exigen_sesion(self):
+        self.client.logout()
+        for nombre in ("contrato_list", "contrato_create"):
+            resp = self.client.get(reverse(nombre))
+            self.assertEqual(resp.status_code, 302)
+            self.assertIn("/accounts/login/", resp.url)

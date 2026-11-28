@@ -4,11 +4,14 @@
 {% block content %}
 <div class="d-flex justify-content-between align-items-center mb-3">
   <h1 class="h3 mb-0">{% if todas %}Todas las pólizas{% else %}Pólizas vencidas o por vencer{% endif %}</h1>
+  <div class="d-flex gap-2">
   {% if todas %}
     <a class="btn btn-outline-secondary" href="{% url 'poliza_alertas' %}">Ver solo alertas</a>
   {% else %}
     <a class="btn btn-outline-secondary" href="?todas=1">Ver todas las pólizas</a>
   {% endif %}
+    <a class="btn btn-primary" href="{% url 'poliza_create_independiente' %}">+ Registrar póliza</a>
+  </div>
 </div>
 
 {% if not todas %}
@@ -20,15 +23,22 @@
     <table class="table table-hover align-middle mb-0">
       <thead class="table-light">
         <tr>
-          <th>Inmueble</th><th>Póliza</th><th>N.º de contrato</th>
-          <th class="text-end">Valor</th><th>Vencimiento</th><th>Estado</th>
+          <th>Inmueble o tomador</th><th>Póliza</th><th>N.º de contrato</th>
+          <th class="text-end">Valor</th><th>Vencimiento</th><th>Estado</th><th>Documento</th><th></th>
         </tr>
       </thead>
       <tbody>
       {% for p in polizas %}
         <tr>
-          <td><a href="{% url 'inmueble_detail' p.inmueble.pk %}">{{ p.inmueble.direccion }}</a>
-              <div class="text-muted small">{{ p.inmueble.propietario.nombre_completo }}</div></td>
+          <td>
+            {% if p.inmueble %}
+              <a href="{% url 'inmueble_detail' p.inmueble.pk %}">{{ p.inmueble.direccion }}</a>
+              <div class="text-muted small">{{ p.tomador|default:p.inmueble.propietario.nombre_completo }}</div>
+            {% else %}
+              {{ p.tomador|default:"—" }}
+              <div class="text-muted small">Póliza independiente</div>
+            {% endif %}
+          </td>
           <td>{{ p.nombre_poliza }}</td>
           <td>{{ p.numero_contrato|default:"—" }}</td>
           <td class="text-end">{{ p.valor|pesos }}</td>
@@ -36,9 +46,20 @@
           <td>
             <span class="badge {% if p.estado == 'vencida' %}text-bg-danger{% elif p.estado == 'por_vencer' %}text-bg-warning{% else %}text-bg-success{% endif %}">{{ p.estado_texto }}</span>
           </td>
+          <td>
+            {% if p.archivo %}<a href="{{ p.archivo.url }}" target="_blank" rel="noopener">Ver</a>{% else %}<span class="text-muted">—</span>{% endif %}
+          </td>
+          <td class="text-end text-nowrap">
+            <a class="btn btn-sm btn-outline-primary" href="{% url 'poliza_update' p.pk %}">Editar</a>
+            <form method="post" action="{% url 'poliza_delete' p.pk %}" class="d-inline"
+                  onsubmit="return confirm('¿Eliminar esta póliza?');">
+              {% csrf_token %}
+              <button class="btn btn-sm btn-outline-danger" type="submit">Eliminar</button>
+            </form>
+          </td>
         </tr>
       {% empty %}
-        <tr><td colspan="6" class="text-center text-muted py-4">
+        <tr><td colspan="8" class="text-center text-muted py-4">
           {% if todas %}Aún no hay pólizas registradas.{% else %}No hay pólizas vencidas ni por vencer.{% endif %}
         </td></tr>
       {% endfor %}

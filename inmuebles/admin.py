@@ -16,7 +16,7 @@ def _pesos(valor):
     return format_html('<span style="white-space:nowrap">{}</span>', formato.pesos(valor))
 
 from . import formato
-from .models import Documento, Fotografia, Inmueble, OfertaComercial, Poliza, Propietario
+from .models import Contrato, Documento, Fotografia, Inmueble, OfertaComercial, Poliza, Propietario
 
 # ------------------------------ Identidad del panel ------------------------------
 admin.site.site_header = "OP Agente Inmobiliario"
@@ -157,8 +157,8 @@ class InmuebleAdmin(admin.ModelAdmin):
 
 @admin.register(Poliza)
 class PolizaAdmin(admin.ModelAdmin):
-    list_display = ("nombre_poliza", "inmueble", "numero_contrato", "valor_en_pesos", "fecha_vencimiento", "estado")
-    search_fields = ("nombre_poliza", "numero_contrato", "inmueble__direccion")
+    list_display = ("nombre_poliza", "inmueble", "tomador", "numero_contrato", "valor_en_pesos", "fecha_vencimiento", "estado")
+    search_fields = ("nombre_poliza", "numero_contrato", "tomador", "inmueble__direccion")
     list_select_related = ("inmueble",)
     autocomplete_fields = ("inmueble",)
     date_hierarchy = "fecha_vencimiento"
@@ -206,3 +206,18 @@ class FotografiaAdmin(admin.ModelAdmin):
     @admin.display(description="Vista previa")
     def vista_previa(self, obj):
         return format_html('<img src="{}" style="height:48px;border-radius:4px">', obj.archivo.url) if obj.archivo else "—"
+
+
+@admin.register(Contrato)
+class ContratoAdmin(admin.ModelAdmin):
+    list_display = ("nombre", "inmueble", "fecha_vencimiento", "estado")
+    search_fields = ("nombre", "inmueble__direccion")
+    list_select_related = ("inmueble",)
+    autocomplete_fields = ("inmueble",)
+    date_hierarchy = "fecha_vencimiento"
+
+    @admin.display(description="Estado")
+    def estado(self, obj):
+        clave, _, texto = formato.estado_contrato(obj.fecha_vencimiento, timezone.localdate())
+        color = {"vencida": "#b42318", "por_vencer": "#b54708", "vigente": "#067647"}[clave]
+        return format_html('<strong style="color:{}">{}</strong>', color, texto)
