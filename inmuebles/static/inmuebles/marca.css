@@ -1,33 +1,41 @@
-/* Colores de marca de OP Agente Inmobiliario: verde oliva y dorado del logo.
+/* Colores de marca de OP Agente Inmobiliario: verde y dorado brillantes del logo
+   (tomados de la imagen de marca de la empresa; vibrantes pero sobrios, 28/11/2026).
    Se carga después de Bootstrap y cambia sus colores en todo el sistema. */
 :root {
-  --op-verde: #4A5236;
-  --op-verde-oscuro: #3F4530;
-  --op-verde-hover: #3A4129;
-  --op-dorado: #A8935B;
-  --op-dorado-oscuro: #8C7640;
-  --op-dorado-hover: #73612F;
-  --op-crema: #F6F1E1;
-  --op-fondo: #F7F6F1;
+  --op-verde: #3E6A26;          /* botones y encabezados de tarjetas */
+  --op-verde-oscuro: #33581F;   /* barra superior y títulos */
+  --op-verde-hover: #2C4A1A;
+  --op-verde-noche: #2F3D1A;    /* fondo oscuro del logo */
+  --op-dorado: #DDB540;         /* dorado del logo: bordes y botones dorados */
+  --op-dorado-claro: #F2D36A;   /* texto dorado sobre verde */
+  --op-dorado-hover: #C9A12E;
+  --op-dorado-texto: #7A5E08;   /* dorado legible sobre fondo claro */
+  --op-crema: #FBF5DE;
+  --op-fondo: #F8F7F0;
 
-  --bs-primary: #4A5236;
-  --bs-primary-rgb: 74, 82, 54;
-  --bs-link-color: #6E5C2A;
-  --bs-link-color-rgb: 110, 92, 42;
-  --bs-link-hover-color: #3F4530;
-  --bs-link-hover-color-rgb: 63, 69, 48;
-  --bs-focus-ring-color: rgba(168, 147, 91, .35);
+  --bs-primary: #3E6A26;
+  --bs-primary-rgb: 62, 106, 38;
+  --bs-link-color: #7A5E08;
+  --bs-link-color-rgb: 122, 94, 8;
+  --bs-link-hover-color: #33581F;
+  --bs-link-hover-color-rgb: 51, 88, 31;
+  --bs-focus-ring-color: rgba(212, 172, 48, .4);
 }
 
 body.bg-light { background-color: var(--op-fondo) !important; }
 
 /* Barra superior */
-.navbar-op { background: var(--op-verde-oscuro); border-bottom: 3px solid var(--op-dorado); }
-.navbar-op .navbar-brand { display: flex; align-items: center; gap: .6rem; color: #F3EBD3; font-weight: 600; }
+.navbar-op { background: linear-gradient(90deg, #2C4D1B 0%, var(--op-verde-oscuro) 55%, #3B6524 100%); border-bottom: 4px solid var(--op-dorado); }
+.navbar-op .navbar-brand { display: flex; align-items: center; gap: .6rem; color: #FFFFFF; }
 .navbar-op .navbar-brand img { height: 40px; border-radius: 4px; }
-.navbar-op .nav-link { color: rgba(243, 235, 211, .8); }
-.navbar-op .nav-link:hover, .navbar-op .nav-link.active { color: #D4BC7F; }
-.navbar-op .navbar-text { color: rgba(243, 235, 211, .75); }
+.navbar-op .nav-link { color: rgba(255, 255, 255, .88); }
+.navbar-op .nav-link:hover, .navbar-op .nav-link.active { color: var(--op-dorado-claro); }
+.navbar-op .navbar-text { color: rgba(255, 255, 255, .85); }
+
+/* Nombre de la marca con las letras del logo: «OP» en serifa dorada y «Agente Inmobiliario» en cursiva */
+.marca-op { display: inline-flex; align-items: baseline; gap: .45rem; line-height: 1; }
+.marca-op .op { font-family: "Playfair Display", Georgia, serif; font-weight: 700; font-size: 1.7rem; color: var(--op-dorado); letter-spacing: .5px; }
+.marca-op .nombre { font-family: "Parisienne", "Brush Script MT", cursive; font-size: 1.75rem; color: #FFFFFF; font-weight: 400; }
 
 /* Botones principales: verde de marca */
 .btn-primary {
@@ -35,48 +43,50 @@ body.bg-light { background-color: var(--op-fondo) !important; }
   --bs-btn-hover-bg: var(--op-verde-hover); --bs-btn-hover-border-color: var(--op-verde-hover);
   --bs-btn-active-bg: var(--op-verde-hover); --bs-btn-active-border-color: var(--op-verde-hover);
   --bs-btn-disabled-bg: var(--op-verde); --bs-btn-disabled-border-color: var(--op-verde);
-  --bs-btn-focus-shadow-rgb: 168, 147, 91;
+  --bs-btn-focus-shadow-rgb: 212, 172, 48;
 }
 .btn-outline-primary {
   --bs-btn-color: var(--op-verde); --bs-btn-border-color: var(--op-verde);
   --bs-btn-hover-bg: var(--op-verde); --bs-btn-hover-border-color: var(--op-verde); --bs-btn-hover-color: #fff;
   --bs-btn-active-bg: var(--op-verde-hover); --bs-btn-active-border-color: var(--op-verde-hover);
-  --bs-btn-focus-shadow-rgb: 168, 147, 91;
+  --bs-btn-focus-shadow-rgb: 212, 172, 48;
 }
 
-/* Botones de la ficha (compartir, ver, descargar): dorado de marca */
+/* Botones de la ficha (compartir, ver, descargar): dorado de marca, con texto verde oscuro para que se lea */
 .btn-success {
-  --bs-btn-bg: var(--op-dorado-oscuro); --bs-btn-border-color: var(--op-dorado-oscuro);
+  --bs-btn-color: var(--op-verde-noche); --bs-btn-hover-color: var(--op-verde-noche); --bs-btn-active-color: var(--op-verde-noche);
+  --bs-btn-bg: var(--op-dorado); --bs-btn-border-color: var(--op-dorado);
   --bs-btn-hover-bg: var(--op-dorado-hover); --bs-btn-hover-border-color: var(--op-dorado-hover);
   --bs-btn-active-bg: var(--op-dorado-hover); --bs-btn-active-border-color: var(--op-dorado-hover);
-  --bs-btn-disabled-bg: var(--op-dorado-oscuro); --bs-btn-disabled-border-color: var(--op-dorado-oscuro);
-  --bs-btn-focus-shadow-rgb: 168, 147, 91;
+  --bs-btn-disabled-bg: var(--op-dorado); --bs-btn-disabled-border-color: var(--op-dorado); --bs-btn-disabled-color: var(--op-verde-noche);
+  --bs-btn-focus-shadow-rgb: 212, 172, 48; font-weight: 600;
+  background-image: linear-gradient(180deg, rgba(255,255,255,.22), rgba(255,255,255,0) 60%);
 }
 .btn-outline-success {
-  --bs-btn-color: var(--op-dorado-oscuro); --bs-btn-border-color: var(--op-dorado);
-  --bs-btn-hover-bg: var(--op-dorado-oscuro); --bs-btn-hover-border-color: var(--op-dorado-oscuro); --bs-btn-hover-color: #fff;
-  --bs-btn-active-bg: var(--op-dorado-hover); --bs-btn-active-border-color: var(--op-dorado-hover);
-  --bs-btn-focus-shadow-rgb: 168, 147, 91;
+  --bs-btn-color: var(--op-dorado-texto); --bs-btn-border-color: var(--op-dorado);
+  --bs-btn-hover-bg: var(--op-dorado); --bs-btn-hover-border-color: var(--op-dorado); --bs-btn-hover-color: var(--op-verde-noche);
+  --bs-btn-active-bg: var(--op-dorado-hover); --bs-btn-active-border-color: var(--op-dorado-hover); --bs-btn-active-color: var(--op-verde-noche);
+  --bs-btn-focus-shadow-rgb: 212, 172, 48;
 }
 
 /* Tarjetas y tablas */
-.card-header { background: var(--op-verde); color: #F3EBD3; border-bottom: 2px solid var(--op-dorado); }
-.card-header a:not(.btn) { color: #F3EBD3; }
-.card-header .btn-primary { --bs-btn-bg: var(--op-dorado-oscuro); --bs-btn-border-color: var(--op-dorado-oscuro);
-  --bs-btn-hover-bg: var(--op-dorado-hover); --bs-btn-hover-border-color: var(--op-dorado-hover); }
+.card-header { background: var(--op-verde); color: #FFFFFF; border-bottom: 3px solid var(--op-dorado); }
+.card-header a:not(.btn) { color: #FFFFFF; }
+.card-header .btn-primary { --bs-btn-bg: var(--op-dorado); --bs-btn-border-color: var(--op-dorado); --bs-btn-color: var(--op-verde-noche);
+  --bs-btn-hover-bg: var(--op-dorado-hover); --bs-btn-hover-border-color: var(--op-dorado-hover); --bs-btn-hover-color: var(--op-verde-noche); font-weight: 600; }
 .table-light { --bs-table-bg: var(--op-crema); --bs-table-color: var(--op-verde-oscuro); }
-.table-hover > tbody > tr:hover > * { --bs-table-bg-state: rgba(168, 147, 91, .08); }
+.table-hover > tbody > tr:hover > * { --bs-table-bg-state: rgba(212, 172, 48, .08); }
 .badge.text-bg-secondary { background-color: var(--op-verde) !important; }
 
 /* Formularios */
-.form-control:focus, .form-select:focus { border-color: var(--op-dorado); box-shadow: 0 0 0 .25rem rgba(168, 147, 91, .25); }
+.form-control:focus, .form-select:focus { border-color: var(--op-dorado); box-shadow: 0 0 0 .25rem rgba(212, 172, 48, .25); }
 .form-check-input:checked { background-color: var(--op-verde); border-color: var(--op-verde); }
-.form-check-input:focus { border-color: var(--op-dorado); box-shadow: 0 0 0 .25rem rgba(168, 147, 91, .25); }
+.form-check-input:focus { border-color: var(--op-dorado); box-shadow: 0 0 0 .25rem rgba(212, 172, 48, .25); }
 
 /* Paginación */
 .pagination { --bs-pagination-color: var(--op-verde); --bs-pagination-hover-color: var(--op-verde-oscuro);
   --bs-pagination-active-bg: var(--op-verde); --bs-pagination-active-border-color: var(--op-verde);
-  --bs-pagination-focus-box-shadow: 0 0 0 .25rem rgba(168, 147, 91, .25); }
+  --bs-pagination-focus-box-shadow: 0 0 0 .25rem rgba(212, 172, 48, .25); }
 
 /* Títulos de página */
 h1.h3, h1.h4 { color: var(--op-verde-oscuro); }
