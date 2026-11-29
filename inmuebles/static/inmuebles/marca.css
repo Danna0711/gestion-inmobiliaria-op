@@ -28,7 +28,7 @@ body.bg-light { background-color: var(--op-fondo) !important; }
 /* Barra superior */
 .navbar-op { background: linear-gradient(90deg, #2C4D1B 0%, var(--op-verde-oscuro) 55%, #3B6524 100%); border-bottom: 4px solid var(--op-dorado); }
 .navbar-op .navbar-brand { display: flex; align-items: center; gap: .6rem; color: #FFFFFF; }
-.navbar-op .navbar-brand img { height: 40px; border-radius: 4px; }
+.navbar-op .navbar-brand img { height: 44px; border-radius: 4px; }
 .navbar-op .nav-link { color: rgba(255, 255, 255, .88); }
 .navbar-op .nav-link:hover, .navbar-op .nav-link.active { color: var(--op-dorado-claro); }
 .navbar-op .navbar-text { color: rgba(255, 255, 255, .85); }
@@ -93,7 +93,7 @@ body.bg-light { background-color: var(--op-fondo) !important; }
 h1.h3, h1.h4 { color: var(--op-verde-oscuro); }
 
 /* Inicio de sesión */
-.login-logo { display: block; margin: 0 auto 1rem; width: 200px; max-width: 70%; border-radius: 6px; }
+.login-logo { display: block; margin: 0 auto 1rem; width: 220px; max-width: 70%; border-radius: 6px; }
 
 /* Los botones no se parten en dos líneas */
 .btn { white-space: nowrap; }

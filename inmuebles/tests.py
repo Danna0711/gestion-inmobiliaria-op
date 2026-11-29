@@ -864,8 +864,9 @@ class FichaPDFTests(TestCase):
         from unittest import mock
         from . import ficha
         self.enterContext(mock.patch.object(ficha, "OPACIDAD_MARCA", 0))
-        sin_fotos = len(self.client.get(reverse("inmueble_ficha_pdf", args=[self.inmueble.pk])).content)
-        for i in range(9):
+        pdf_sin_fotos = self.client.get(reverse("inmueble_ficha_pdf", args=[self.inmueble.pk])).content
+        sin_fotos = len(pdf_sin_fotos)
+        for i in range(11):
             memoria = io.BytesIO()
             Image.new("RGB", (40, 30), (20 * i, 100, 255 - 20 * i)).save(memoria, "PNG")
             archivo = SimpleUploadedFile(f"f{i}.png", memoria.getvalue(), content_type="image/png")
@@ -875,8 +876,11 @@ class FichaPDFTests(TestCase):
         resp = self.client.get(reverse("inmueble_ficha_pdf", args=[self.inmueble.pk]))
         self.assertEqual(resp.status_code, 200)
         self.assertGreater(len(resp.content), sin_fotos)
-        # las 7 fotos más el logo deben quedar incrustados como imágenes dentro del PDF
-        self.assertEqual(resp.content.count(b"/Subtype /Image"), ficha.MAX_FOTOS + 1)
+        # las 9 fotos (3 en la portada y 6 en la galería) quedan incrustadas como imágenes,
+        # además de las imágenes del logo que ya tenía la ficha sin fotos
+        self.assertEqual(
+            resp.content.count(b"/Subtype /Image") - pdf_sin_fotos.count(b"/Subtype /Image"), ficha.MAX_FOTOS
+        )
 
     def test_logo_en_la_ficha(self):
         from unittest import mock as _mock
@@ -885,7 +889,8 @@ class FichaPDFTests(TestCase):
         from . import ficha
         self.assertTrue(ficha.LOGO.exists())
         con_logo = self.client.get(reverse("inmueble_ficha_pdf", args=[self.inmueble.pk])).content
-        self.assertEqual(con_logo.count(b"/Subtype /Image"), 1)
+        # el logo va en el pie de la portada y en el encabezado de la ficha técnica
+        self.assertGreaterEqual(con_logo.count(b"/Subtype /Image"), 2)
 
     def test_sin_logo_la_ficha_se_genera_igual(self):
         from unittest import mock as _mock
@@ -898,6 +903,62 @@ class FichaPDFTests(TestCase):
             resp = self.client.get(reverse("inmueble_ficha_pdf", args=[self.inmueble.pk]))
         self.assertTrue(resp.content.startswith(b"%PDF"))
         self.assertEqual(resp.content.count(b"/Subtype /Image"), 0)
+
+    # --- portada comercial (página 1) ---
+    def paginas(self, inmueble=None):
+        from pypdf import PdfReader
+        resp = self.client.get(reverse("inmueble_ficha_pdf", args=[(inmueble or self.inmueble).pk]))
+        return PdfReader(io.BytesIO(resp.content)).pages
+
+    def test_portada_es_la_primera_pagina(self):
+        paginas = self.paginas()
+        self.assertGreaterEqual(len(paginas), 2)  # portada + ficha técnica
+        texto = paginas[0].extract_text()
+        self.assertIn("APARTAMENTO EN VENTA", texto)
+        self.assertIn("$ 350.000.000", texto)
+        self.assertIn("3 HABITACIONES", texto)
+        self.assertIn("SU MEJOR OPCIÓN EN FINCA RAÍZ", texto)
+        self.assertIn("FICHA TÉCNICA", paginas[1].extract_text())
+
+    def test_portada_tiene_contactos_y_enlaces_a_redes(self):
+        from . import ficha
+        pagina = self.paginas()[0]
+        texto = pagina.extract_text()
+        for nombre, celular in ficha.EMPRESA["asesores"]:
+            self.assertIn(nombre.upper(), texto)
+            self.assertIn(celular, texto)
+        enlaces = {a.get_object()["/A"]["/URI"] for a in pagina.get("/Annots", [])}
+        for _, url in ficha.EMPRESA["redes"]:
+            self.assertIn(url, enlaces)
+        self.assertIn(f"https://wa.me/{ficha.EMPRESA['whatsapp']}", enlaces)
+
+    def test_portada_no_incluye_datos_internos(self):
+        self.inmueble.nombre_agente = "Agente Interno"
+        self.inmueble.save()
+        texto = self.paginas()[0].extract_text()
+        for dato in ["Propietario Secreto", "5551234", "3009998877", "50N-123456",
+                     "15.000.000", "1.800.000", "CAP-777", "Agente Interno", "Sara Díaz"]:
+            self.assertNotIn(dato, texto, dato)
+
+    def test_titulo_comercial_segun_las_ofertas(self):
+        from . import portada
+        self.assertEqual(portada.titulo_comercial(self.inmueble), "APARTAMENTO EN VENTA")
+        OfertaComercial.objects.create(inmueble=self.inmueble, modalidad="arriendo", valor=2000000)
+        self.assertEqual(portada.titulo_comercial(self.inmueble), "APARTAMENTO EN ARRIENDO")
+        OfertaComercial.objects.create(inmueble=self.inmueble, modalidad="venta", valor=300000000)
+        self.assertEqual(portada.titulo_comercial(self.inmueble), "APARTAMENTO EN VENTA Y ARRIENDO")
+
+    def test_destacados_de_bodega_y_relleno(self):
+        from . import portada
+        self.inmueble.tipo_inmueble = "bodega"
+        self.inmueble.kva, self.inmueble.altura, self.inmueble.muelles = 50, 11, 4
+        claves = [d[0] for d in portada.destacados(self.inmueble)]
+        self.assertIn("kva", claves)
+        self.assertIn("muelles", claves)
+        self.assertLessEqual(len(claves), 5)
+        vacio = Inmueble(propietario=self.propietario, ciudad="Cali", tipo_inmueble="lote_vacio",
+                         direccion="Km 1", valor_transaccion=1)
+        self.assertGreaterEqual(len(portada.destacados(vacio)), 3)  # se completa con servicios de OP
 
     def test_foto_dañada_no_impide_generar(self):
         Fotografia.objects.create(
@@ -1133,9 +1194,9 @@ class OfertasComercialesTests(TestCase):
     def test_ficha_con_varias_ofertas(self):
         self.crear(self.dos_ofertas())
         html = self.html_ficha(Inmueble.objects.get())
-        self.assertIn("Desde:", html)
+        self.assertNotIn("Desde:", html)  # solo el precio más bajo, sin «Desde»
         self.assertIn("$ 74.000.000", html)
-        self.assertIn("2 opciones disponibles", html)
+        self.assertNotIn("opciones disponibles", html)
         self.assertIn("Ofertas comerciales", html)
         self.assertIn("Opción 1 (Arriendo)", html)
         self.assertIn("Ventajas destacadas", html)

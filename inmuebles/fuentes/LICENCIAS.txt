@@ -1,0 +1,7 @@
+Fuentes usadas en la portada comercial de la ficha PDF (inmuebles/portada.py)
+
+- Anton-Regular.ttf: fuente Anton (Vernon Adams), licencia SIL Open Font License 1.1.
+  Obtenida del paquete @fontsource/anton y convertida a TTF.
+- fa-solid-900.ttf y fa-brands-400.ttf: Font Awesome Free 6.7.2 (Fonticons, Inc.).
+  Fuentes con licencia SIL OFL 1.1; iconos con licencia CC BY 4.0.
+  https://fontawesome.com/license/free

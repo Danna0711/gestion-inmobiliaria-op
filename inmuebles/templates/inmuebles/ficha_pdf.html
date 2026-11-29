@@ -6,67 +6,51 @@
 <style>
   @page {
     size: letter;
-    margin: 1.4cm 1.5cm 2.2cm 1.5cm;
-    @frame pie { -pdf-frame-content: pie; left: 1.5cm; right: 1.5cm; bottom: 0.8cm; height: 1.2cm; }
+    margin: 1.3cm 1.5cm 2.4cm 1.5cm;
+    @frame pie { -pdf-frame-content: pie; left: 0; right: 0; bottom: 0; height: 1.9cm; }
   }
   body { font-family: Helvetica; font-size: 10pt; color: #222222; }
-  /* Colores tomados del logo: verde oliva y dorado */
-  .marca { color: #33581F; font-size: 11pt; font-weight: bold; }
-  .linea { border-bottom: 2px solid #DDB540; margin: 6px 0 8px 0; }
-  h1 { font-size: 18pt; color: #33581F; margin: 0 0 2px 0; }
-  .precio { font-size: 16pt; font-weight: bold; color: #9A7A12; }
-  .admin { font-size: 9pt; color: #555555; }
-  .etiqueta-precio { font-size: 11pt; font-weight: normal; color: #555555; }
+  /* Colores de marca: verde y dorado del logo */
+  .encabezado { background-color: #33581F; }
+  .encabezado td { color: #FFFFFF; vertical-align: middle; }
+  .franja-dorada { background-color: #DDB540; height: 3px; font-size: 1pt; }
+  .tipo-ficha { color: #F2D36A; font-size: 9pt; font-weight: bold; letter-spacing: 1px; }
+  h1 { font-size: 17pt; color: #FFFFFF; margin: 0; }
+  .marca { color: #FFFFFF; font-size: 11pt; font-weight: bold; }
+  .precio { font-size: 15pt; font-weight: bold; color: #F2D36A; }
+  .admin { font-size: 9pt; color: #E9EFE2; }
+  .etiqueta-precio { font-size: 10pt; font-weight: normal; color: #E9EFE2; }
   h3 { -pdf-keep-with-next: true; font-size: 10.5pt; color: #33581F; margin: 8px 0 2px 0; border-bottom: 1px solid #DDB540; }
-  h2 { -pdf-keep-with-next: true; font-size: 11pt; color: #FFFFFF; background-color: #3E6A26; padding: 3px 6px 2px 6px; margin: 10px 0 0 0; }
+  h2 { -pdf-keep-with-next: true; font-size: 11pt; color: #FFFFFF; background-color: #3E6A26; padding: 4px 8px 2px 8px; margin: 12px 0 0 0; border-left: 5px solid #DDB540; }
   table.datos { width: 100%; }
-  table.datos td { padding: 3px 6px 2px 6px; border-bottom: 1px solid #DDDDDD; vertical-align: top; }
-  td.etiqueta { width: 38%; color: #555555; }
-  .etiqueta-foto { font-size: 8pt; color: #555555; text-align: center; }
+  table.datos td { padding: 3px 6px 2px 6px; border-bottom: 1px solid #E6DDBE; vertical-align: top; }
+  td.etiqueta { width: 38%; color: #5A5A5A; }
+  .etiqueta-foto { font-size: 8pt; color: #5A5A5A; text-align: center; }
   .texto { padding: 4px 6px; }
-  #pie { font-size: 8.5pt; color: #555555; border-top: 1px solid #BBBBBB; padding-top: 4px; }
+  #pie { background-color: #22351A; color: #FFFFFF; font-size: 8.5pt; padding: 8px 1.5cm 4px 1.5cm; border-top: 3px solid #DDB540; }
+  #pie a { color: #F2D36A; text-decoration: none; }
+  .pie-nota { color: #C9D3BE; font-size: 7pt; }
 </style>
 </head>
 <body>
-  <table style="width: 100%;">
+  <table class="encabezado" style="width: 100%; padding: 8px 10px 6px 10px;">
     <tr>
       {% if logo %}
-      <td style="width: 165px; vertical-align: middle;"><img src="{{ logo }}" width="150" height="80"></td>
+      <td style="width: {{ logo.ancho|add:15 }}px;"><img src="{{ logo.src }}" width="{{ logo.ancho }}" height="{{ logo.alto }}"></td>
       {% endif %}
-      <td style="vertical-align: middle;">
-        {% if not logo %}<div class="marca">{{ empresa.nombre }}</div>{% endif %}
+      <td>
+        <div class="tipo-ficha">FICHA TÉCNICA{% if not logo %} · {{ empresa.nombre }}{% endif %}</div>
         <h1>{{ titulo }}</h1>
-        <div class="precio">{% if etiqueta_precio %}<span class="etiqueta-precio">{{ etiqueta_precio }}:</span> {% endif %}{{ valor }}</div>
+      </td>
+      <td style="text-align: right; width: 200px;">
+        <div class="precio">{% if etiqueta_precio %}<span class="etiqueta-precio">{{ etiqueta_precio }}:</span><br>{% endif %}{{ valor }}</div>
         {% if administracion %}<div class="admin">Administración: {{ administracion }}</div>{% endif %}
-        {% if nota_precio %}<div class="admin">{{ nota_precio }}</div>{% endif %}
       </td>
     </tr>
   </table>
-  <div class="linea"></div>
+  <div class="franja-dorada">&nbsp;</div>
 
-  {% if foto_principal %}
-  <div style="margin-top: 8px; text-align: center;">
-    <img src="{{ foto_principal.src }}" width="480" height="320">
-    {% if foto_principal.etiqueta %}<div class="etiqueta-foto">{{ foto_principal.etiqueta }}</div>{% endif %}
-  </div>
-  {% endif %}
-
-  {% if filas_miniaturas %}
-  <table style="width: 100%; margin-top: 4px;">
-    {% for fila in filas_miniaturas %}
-    <tr>
-      {% for foto in fila %}
-      <td style="width: 33%; text-align: center; padding: 3px;">
-        <img src="{{ foto.src }}" width="160" height="120">
-        {% if foto.etiqueta %}<div class="etiqueta-foto">{{ foto.etiqueta }}</div>{% endif %}
-      </td>
-      {% endfor %}
-    </tr>
-    {% endfor %}
-  </table>
-  {% endif %}
-
-  {% for seccion in secciones %}
+{% for seccion in secciones %}
   <h2>{{ seccion.titulo }}</h2>
   <table class="datos">
     {% for etiqueta, valor in seccion.filas %}
@@ -97,11 +81,28 @@
   <div class="texto">{{ informacion_adicional|linebreaksbr }}</div>
   {% endif %}
 
+  {% if filas_miniaturas %}
+  <h2>Más fotos</h2>
+  <table style="width: 100%; margin-top: 4px;">
+    {% for fila in filas_miniaturas %}
+    <tr>
+      {% for foto in fila %}
+      <td style="width: 33%; text-align: center; padding: 3px;">
+        <img src="{{ foto.src }}" width="160" height="120">
+        {% if foto.etiqueta %}<div class="etiqueta-foto">{{ foto.etiqueta }}</div>{% endif %}
+      </td>
+      {% endfor %}
+    </tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+
   <div id="pie">
     <b>{{ empresa.nombre }}</b>
     {% if empresa.telefono %} | Cel.: {{ empresa.telefono }}{% endif %}
     {% if empresa.correo %} | {{ empresa.correo }}{% endif %}
-    <br>Ficha generada el {{ fecha }}. Los valores y condiciones están sujetos a cambios sin previo aviso.
+    {% if empresa.redes %}<br>{% for nombre, url in empresa.redes %}<a href="{{ url }}">{{ nombre }}</a>{% if not forloop.last %} &nbsp;·&nbsp; {% endif %}{% endfor %}{% endif %}
+    <br><span class="pie-nota">Ficha generada el {{ fecha }}. Los valores y condiciones están sujetos a cambios sin previo aviso.</span>
   </div>
 </body>
 </html>

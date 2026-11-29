@@ -13,13 +13,13 @@ from pathlib import Path
 from django.template.loader import render_to_string
 from django.utils.text import slugify
 from django.utils import timezone
-from PIL import Image, ImageOps
+from PIL import Image, ImageDraw, ImageFilter, ImageOps
 from pypdf import PdfReader, PdfWriter
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
 from xhtml2pdf import pisa
 
-from . import formato
+from . import formato, portada
 
 # Datos de contacto de la inmobiliaria que aparecen al pie de la ficha.
 # Completa el teléfono y el correo; si se dejan vacíos, no se muestran.
@@ -27,18 +27,31 @@ EMPRESA = {
     "nombre": "OP Agente Inmobiliario",
     "telefono": "311 553 7531",
     "correo": "op.agenteinmobiliario@gmail.com",
+    # Asesores que aparecen en el pie de la portada (nombre, celular)
+    "asesores": [("Paola Gómez", "311 553 7531"), ("Orlando Rodríguez", "301 692 3535")],
+    "whatsapp": "573115537531",  # número con indicativo de Colombia, para el enlace de WhatsApp
+    "facebook_nombre": "Opagenteinmobiliario",
+    # Perfiles de la inmobiliaria: en la portada salen como códigos QR con enlace
+    "redes": [
+        ("Facebook", "https://www.facebook.com/people/Opagenteinmobiliario/100067528661881/"),
+        ("Finca Raíz", "https://www.fincaraiz.com.co/inmobiliarias/perfil/174573484-op-agente-inmobiliario"),
+        ("Metrocuadrado", "https://www.metrocuadrado.com/inmobiliaria/op-agente-inmobiliario-sas/7524"),
+    ],
 }
 
-MAX_FOTOS = 7  # 1 foto principal + hasta 6 miniaturas
+MAX_FOTOS = 9  # 3 en la portada + hasta 6 en la galería de las páginas siguientes
+FOTOS_PORTADA = 3
 
 # Marca de agua: el logo de la inmobiliaria, muy tenue, en el centro de cada página
 # (también queda sobre las fotos). Si el archivo no existe, la ficha sale sin marca de agua.
 MARCA_DE_AGUA = Path(__file__).resolve().parent / "static" / "inmuebles" / "marca_agua.png"
 OPACIDAD_MARCA = 0.22  # 0 = invisible, 1 = colores completos. Sube o baja este número para ajustarla.
-ANCHO_MARCA = 0.80     # proporción del ancho de la página que ocupa el logo
+ANCHO_MARCA = 0.55     # proporción del ancho de la página que ocupa el logo
 
 # Logo de la inmobiliaria para el encabezado. Si el archivo no existe, la ficha sale sin logo.
 LOGO = Path(__file__).resolve().parent / "static" / "inmuebles" / "logo_op.png"
+ALTO_LOGO = 84  # alto del logo en el encabezado de la ficha técnica (puntos)
+DIFUMINADO_LOGO = 0.16  # ancho del degradado alrededor del logo (proporción de su tamaño)
 
 # Secciones de la ficha: solo se muestran los campos con valor
 SECCIONES_FICHA = [
@@ -121,7 +134,8 @@ def contexto_ficha(inmueble, usuario=None):
     ofertas = []
     for n, oferta in enumerate(registros, 1):
         resumen = formato.resumen_oferta(oferta, n)
-        resumen["area"] = resumen["area"].replace("m²", "m2")
+        for clave in ("area", "titulo", "descripcion", "ventajas"):
+            resumen[clave] = resumen[clave].replace("m²", "m2")
         ofertas.append(resumen)
 
     # Precio del encabezado
@@ -129,17 +143,16 @@ def contexto_ficha(inmueble, usuario=None):
         etiqueta_precio = ofertas[0]["etiqueta_valor"]
         valor = ofertas[0]["valor"]
         administracion = ofertas[0]["administracion"]
-        nota_precio = ""
     elif len(registros) > 1:
-        etiqueta_precio = "Desde"
+        # con varias ofertas solo se muestra el precio más bajo, sin «Desde» ni el número
+        # de opciones (pedido de la empresa); el detalle de cada oferta va más abajo
+        etiqueta_precio = ""
         valor = formato.pesos(min(o.valor for o in registros))
         administracion = ""
-        nota_precio = f"{len(registros)} opciones disponibles"
     else:  # inmueble sin ofertas registradas: se usa el valor guardado en el inmueble
         etiqueta_precio = ""
         valor = formato.pesos(inmueble.valor_transaccion)
         administracion = formato.pesos(inmueble.valor_administracion)
-        nota_precio = ""
 
     return {
         "inmueble": inmueble,
@@ -147,7 +160,6 @@ def contexto_ficha(inmueble, usuario=None):
         "etiqueta_precio": etiqueta_precio,
         "valor": valor,
         "administracion": administracion,
-        "nota_precio": nota_precio,
         "ofertas": ofertas,
         "secciones": secciones,
         "informacion_adicional": inmueble.informacion_adicional or "",
@@ -192,35 +204,83 @@ def _foto_incrustada(origen, ancho, alto):
     return "data:image/jpeg;base64," + base64.b64encode(memoria.getvalue()).decode("ascii")
 
 
-def _logo_incrustado():
-    """Devuelve el logo como imagen incrustada, o None si no está disponible."""
+def logo_fundido(ruta=None):
+    """Logo con los bordes difuminados para que se funda con la barra verde de la ficha.
+
+    Se le agrega un margen del mismo color de su fondo y ese margen se vuelve
+    transparente poco a poco (degradado), así no se ven los cortes de la imagen.
+    Devuelve una imagen RGBA, o None si el archivo no está disponible.
+    """
     try:
-        with Image.open(LOGO) as img:
+        with Image.open(ruta or LOGO) as img:
             img = img.convert("RGB")
-            img.thumbnail((300, 160), Image.LANCZOS)  # el logo se imprime a 150 x 80 puntos
-            memoria = io.BytesIO()
-            img.save(memoria, "JPEG", quality=88, optimize=True)
     except (OSError, ValueError):
         return None
-    return "data:image/jpeg;base64," + base64.b64encode(memoria.getvalue()).decode("ascii")
+    img.thumbnail((360, 360), Image.LANCZOS)
+    w, h = img.size
+    # color de fondo del logo: el promedio de sus bordes
+    borde = [img.getpixel((x, y)) for x in range(w) for y in (0, h - 1)] + \
+            [img.getpixel((x, y)) for y in range(h) for x in (0, w - 1)]
+    fondo = tuple(sum(c[i] for c in borde) // len(borde) for i in range(3))
+    margen = round(min(w, h) * DIFUMINADO_LOGO)
+    lienzo = Image.new("RGB", (w + 2 * margen, h + 2 * margen), fondo)
+    lienzo.paste(img, (margen, margen))
+    mascara = Image.new("L", lienzo.size, 0)
+    ImageDraw.Draw(mascara).rounded_rectangle(
+        (margen * 0.9, margen * 0.9, lienzo.width - margen * 0.9, lienzo.height - margen * 0.9),
+        radius=margen, fill=255,
+    )
+    mascara = mascara.filter(ImageFilter.GaussianBlur(margen * 0.45))
+    lienzo.putalpha(mascara)
+    return lienzo
+
+
+def _logo_incrustado():
+    """Devuelve el logo (con bordes difuminados) como imagen incrustada, o None si no está disponible."""
+    img = logo_fundido()
+    if img is None:
+        return None
+    memoria = io.BytesIO()
+    img.save(memoria, "PNG", optimize=True)
+    ancho = round(ALTO_LOGO * img.width / img.height)  # se respeta la proporción del logo
+    return {"src": "data:image/png;base64," + base64.b64encode(memoria.getvalue()).decode("ascii"),
+            "ancho": ancho, "alto": ALTO_LOGO}
+
+
+def _foto_valida(ruta):
+    try:
+        with Image.open(ruta) as img:
+            img.verify()
+        return True
+    except (OSError, ValueError):
+        return False
 
 
 def generar_pdf(inmueble, usuario=None):
-    """Devuelve los bytes del PDF de la ficha. Lanza RuntimeError si no se pudo generar."""
+    """Devuelve los bytes del PDF de la ficha. Lanza RuntimeError si no se pudo generar.
+
+    Página 1: portada comercial tipo volante (portada.py).
+    Páginas siguientes: ficha técnica con todos los datos y el resto de las fotos.
+    """
     ctx = contexto_ficha(inmueble, usuario)
-    fotos = []
-    for i, foto in enumerate(ctx["fotos"]):
-        # Tamaños pensados para que se vean nítidas impresas sin que el PDF pese de más
-        tamano = (960, 640) if i == 0 else (400, 300)
+    # si un archivo falta o está dañado, se omite esa foto
+    validas = [f for f in ctx["fotos"] if _foto_valida(f.archivo.path)]
+    logo = logo_fundido()
+    try:
+        pdf_portada = portada.dibujar_portada(
+            inmueble, ctx, [f.archivo.path for f in validas[:FOTOS_PORTADA]], EMPRESA, logo
+        )
+    except Exception as error:  # noqa: BLE001 - cualquier fallo se informa igual que xhtml2pdf
+        raise RuntimeError("No se pudo generar la portada de la ficha.") from error
+
+    galeria = []
+    for foto in validas[FOTOS_PORTADA:]:
         try:
-            src = _foto_incrustada(foto.archivo.path, *tamano)
+            galeria.append({"src": _foto_incrustada(foto.archivo.path, 400, 300), "etiqueta": foto.etiqueta or ""})
         except (OSError, ValueError):
-            continue  # si un archivo falta o está dañado, se omite esa foto
-        fotos.append({"src": src, "etiqueta": foto.etiqueta or ""})
-    ctx["foto_principal"] = fotos[0] if fotos else None
-    miniaturas = fotos[1:]
-    ctx["filas_miniaturas"] = [miniaturas[i:i + 3] for i in range(0, len(miniaturas), 3)]
-    ctx["fotos_incluidas"] = len(fotos)
+            continue
+    ctx["filas_miniaturas"] = [galeria[i:i + 3] for i in range(0, len(galeria), 3)]
+    ctx["fotos_incluidas"] = min(len(validas), FOTOS_PORTADA) + len(galeria)
     ctx["logo"] = _logo_incrustado()
 
     html = render_to_string("inmuebles/ficha_pdf.html", ctx)
@@ -228,7 +288,29 @@ def generar_pdf(inmueble, usuario=None):
     resultado = pisa.CreatePDF(html, dest=salida, encoding="utf-8")
     if resultado.err:
         raise RuntimeError("No se pudo generar la ficha en PDF.")
-    return _aplicar_marca_de_agua(salida.getvalue())
+
+    escritor = PdfWriter()
+    escritor.append(PdfReader(io.BytesIO(pdf_portada)))
+    # Las páginas de la ficha técnica llevan el mismo fondo crema de la portada
+    for pagina in PdfReader(io.BytesIO(salida.getvalue())).pages:
+        tamano = (float(pagina.mediabox.width), float(pagina.mediabox.height))
+        fondo = escritor.add_blank_page(*tamano)
+        fondo.merge_page(_pagina_de_color(*tamano))
+        fondo.merge_page(pagina)
+    escritor.add_metadata({"/Title": ctx["titulo"], "/Author": EMPRESA["nombre"]})
+    unido = io.BytesIO()
+    escritor.write(unido)
+    return _aplicar_marca_de_agua(unido.getvalue())
+
+
+def _pagina_de_color(ancho, alto, color=portada.CREMA):
+    """Página de un solo color (el fondo crema de la ficha)."""
+    memoria = io.BytesIO()
+    lienzo = canvas.Canvas(memoria, pagesize=(ancho, alto))
+    lienzo.setFillColor(color)
+    lienzo.rect(0, 0, ancho, alto, stroke=0, fill=1)
+    lienzo.save()
+    return PdfReader(io.BytesIO(memoria.getvalue())).pages[0]
 
 
 def _pagina_marca_de_agua(ancho, alto):
