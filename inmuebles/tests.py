@@ -53,7 +53,7 @@ class ModuloInmueblesTests(TestCase):
     def test_registrar_inmueble(self):
         resp = self.client.post(reverse("inmueble_create"), {
             "propietario": self.propietario.pk, "ciudad": "Medellín", "tipo_inmueble": "bodega",
-            "estado": "disponible", "direccion": "Zona Industrial 5", **oferta("850000000"),
+            "estado": "venta", "direccion": "Zona Industrial 5", **oferta("850000000"),
             "kva": "150", "altura": "8", "uso_suelo": "Industrial",
             "habitaciones": 0, "banos": 1, "garajes": 0, "depositos": 0,
         })
@@ -279,7 +279,7 @@ class UsoSueloTests(TestCase):
         self.client.force_login(usuario)
         p = Propietario.objects.create(nombre_completo="L", numero_identificacion="8", numero_contacto="1")
         self.client.post(reverse("inmueble_create"), {
-            "propietario": p.pk, "ciudad": "Bogotá", "tipo_inmueble": "local", "estado": "disponible",
+            "propietario": p.pk, "ciudad": "Bogotá", "tipo_inmueble": "local", "estado": "venta",
             "direccion": "Centro 1", **oferta("100000000"), "uso_suelo": "Comercio de ropa",
             "habitaciones": 0, "banos": 1, "garajes": 0, "depositos": 0,
         })
@@ -302,10 +302,10 @@ class InformacionAdicionalTests(TestCase):
         self.assertEqual([c.name for c in seccion["campos"]], ["informacion_adicional"])
 
     def test_registrar_y_ver_en_detalle_para_cada_tipo(self):
-        for tipo in ("casa", "apartamento", "bodega", "local", "lote", "otro"):
+        for tipo in ("casa", "apartamento", "bodega", "local", "lote_vacio", "lote_construccion", "otro"):
             resp = self.client.post(reverse("inmueble_create"), {
                 "propietario": self.propietario.pk, "ciudad": "Bogotá", "tipo_inmueble": tipo,
-                "estado": "disponible", "direccion": f"Dir {tipo}", **oferta("1000"),
+                "estado": "venta", "direccion": f"Dir {tipo}", **oferta("1000"),
                 "informacion_adicional": f"Nota de {tipo}\nsegunda línea",
                 "habitaciones": 0, "banos": 0, "garajes": 0, "depositos": 0,
             })
@@ -319,7 +319,7 @@ class InformacionAdicionalTests(TestCase):
     def test_es_opcional(self):
         resp = self.client.post(reverse("inmueble_create"), {
             "propietario": self.propietario.pk, "ciudad": "Cali", "tipo_inmueble": "casa",
-            "estado": "disponible", "direccion": "Sin nota", **oferta("1000"),
+            "estado": "venta", "direccion": "Sin nota", **oferta("1000"),
             "habitaciones": 0, "banos": 0, "garajes": 0, "depositos": 0,
         })
         inm = Inmueble.objects.get(direccion="Sin nota")
@@ -681,7 +681,7 @@ class BusquedaFiltrosTests(TestCase):
             inmueble = Inmueble.objects.create(**datos)
             OfertaComercial.objects.create(
                 inmueble=inmueble, valor=inmueble.valor_transaccion,
-                modalidad="arriendo" if inmueble.estado == "arrendado" else "venta",
+                modalidad="arriendo" if inmueble.estado == "arriendo" else "venta",
             )
             return inmueble
 
@@ -690,7 +690,7 @@ class BusquedaFiltrosTests(TestCase):
         crear("INM-C Poblado", ciudad="Medellín", barrio="El Poblado", valor_transaccion=620000000,
               habitaciones=4, propietario=p2)
         crear("INM-D Bodega", ciudad="Medellín", barrio="Guayabal", tipo_inmueble="bodega",
-              valor_transaccion=900000000, habitaciones=0, estado="arrendado")
+              valor_transaccion=900000000, habitaciones=0, estado="arriendo")
 
     def setUp(self):
         self.client.force_login(self.usuario)
@@ -744,7 +744,7 @@ class BusquedaFiltrosTests(TestCase):
     def test_filtros_combinados(self):
         resp = self.buscar(ciudad="Medellín", tipo="apartamento", precio_max="700000000", habitaciones_min="4")
         self.assertEqual(self.direcciones(resp), ["INM-C"])
-        resp = self.buscar(ciudad="Bogotá", estado="arrendado")
+        resp = self.buscar(ciudad="Bogotá", estado="arriendo")
         self.assertEqual(self.direcciones(resp), [])
         self.assertContains(resp, "No hay inmuebles que coincidan")
 
@@ -842,6 +842,9 @@ class FichaPDFTests(TestCase):
 
     def test_si_no_falsos_se_omiten_y_servicios_se_muestran(self):
         from . import ficha
+        self.inmueble.propiedad_horizontal = True  # las zonas comunes solo se muestran en una PH
+        self.inmueble.nombre_conjunto = "Conjunto Los Pinos"
+        self.inmueble.save()
         ctx = ficha.contexto_ficha(self.inmueble)
         filas = {e: v for s in ctx["secciones"] for e, v in s["filas"]}
         self.assertEqual(filas["Ascensores"], "Sí")
@@ -979,7 +982,7 @@ class OfertasComercialesTests(TestCase):
     def base(self, **extra):
         datos = {
             "propietario": self.propietario.pk, "ciudad": "Bogotá", "tipo_inmueble": "bodega",
-            "estado": "disponible", "direccion": "Parque Industrial Santodomingo",
+            "estado": "venta", "direccion": "Parque Industrial Santodomingo",
             "habitaciones": 0, "banos": 2, "garajes": 0, "depositos": 0,
         }
         datos.update(extra)
@@ -1189,7 +1192,7 @@ class MigracionOfertasTests(TestCase):
         p = Propietario.objects.create(nombre_completo="M", numero_identificacion="1", numero_contacto="1")
         arrendado = Inmueble.objects.create(propietario=p, ciudad="C", tipo_inmueble="bodega", direccion="A",
                                             valor_transaccion=205000000, valor_administracion=5000000,
-                                            estado="arrendado")
+                                            estado="arrendado")  # valor anterior a la migración 0008
         vendible = Inmueble.objects.create(propietario=p, ciudad="C", tipo_inmueble="casa", direccion="B",
                                            valor_transaccion=450000000)
         migracion.crear_oferta_inicial(apps, None)
@@ -1415,7 +1418,7 @@ class PanelAdministracionTests(TestCase):
 
     def test_crear_inmueble_desde_el_panel_toma_el_valor_de_la_oferta(self):
         datos = {
-            "propietario": self.p.pk, "ciudad": "Cali", "tipo_inmueble": "casa", "estado": "disponible",
+            "propietario": self.p.pk, "ciudad": "Cali", "tipo_inmueble": "casa", "estado": "venta",
             "direccion": "Desde el panel", "habitaciones": 0, "banos": 0, "garajes": 0, "depositos": 0,
             "ofertas-TOTAL_FORMS": "1", "ofertas-INITIAL_FORMS": "0", "ofertas-MIN_NUM_FORMS": "1", "ofertas-MAX_NUM_FORMS": "1000",
             "ofertas-0-modalidad": "venta", "ofertas-0-valor": "450000000",
@@ -1653,3 +1656,142 @@ class ContratoTests(TestCase):
             resp = self.client.get(reverse(nombre))
             self.assertEqual(resp.status_code, 302)
             self.assertIn("/accounts/login/", resp.url)
+
+
+# ------------- Ajustes de la empresa (29/11/2026): estado, tipos, PH, oficinas, parqueaderos -------------
+
+class AjustesFichaInmuebleTests(TestCase):
+    """Cambios pedidos por la empresa sobre la ficha del inmueble."""
+
+    def setUp(self):
+        self.client.force_login(get_user_model().objects.create_user("ajustes", password="clave-segura-123"))
+        self.propietario = Propietario.objects.create(nombre_completo="Ana", numero_identificacion="81", numero_contacto="1")
+
+    def datos(self, **extra):
+        base = {"propietario": self.propietario.pk, "ciudad": "Funza", "tipo_inmueble": "casa", "estado": "venta",
+                "direccion": "Calle 1", "habitaciones": 3, "banos": 1, "garajes": 1, "depositos": 0, **oferta("300000000")}
+        base.update(extra)
+        return base
+
+    def registrar(self, **extra):
+        return self.client.post(reverse("inmueble_create"), self.datos(**extra))
+
+    def test_solo_tres_estados(self):
+        self.assertEqual([c for c, _ in Inmueble.ESTADO_CHOICES], ["venta", "arriendo", "no_disponible"])
+
+    def test_tipos_de_lote(self):
+        tipos = [c for c, _ in Inmueble.TIPO_INMUEBLE_CHOICES]
+        self.assertIn("lote_vacio", tipos)
+        self.assertIn("lote_construccion", tipos)
+        self.assertNotIn("lote", tipos)
+
+    def test_bodega_registra_oficinas_en_lugar_de_habitaciones(self):
+        self.registrar(tipo_inmueble="bodega", habitaciones=4, oficinas=3)
+        inm = Inmueble.objects.get()
+        self.assertEqual((inm.habitaciones, inm.oficinas), (0, 3))
+        detalle = self.client.get(reverse("inmueble_detail", args=[inm.pk]))
+        etiquetas = [e for e, _ in detalle.context["campos"]]
+        self.assertIn("Oficinas", etiquetas)
+        self.assertNotIn("Habitaciones", etiquetas)
+        self.assertContains(self.client.get(reverse("inmueble_list")), "3 ofic.")
+
+    def test_lote_no_lleva_habitaciones_ni_oficinas(self):
+        self.registrar(tipo_inmueble="lote_vacio", habitaciones=2, oficinas=1)
+        inm = Inmueble.objects.get()
+        self.assertEqual((inm.habitaciones, inm.oficinas), (0, None))
+        self.assertEqual(inm.espacios, "—")
+        etiquetas = [e for e, _ in self.client.get(reverse("inmueble_detail", args=[inm.pk])).context["campos"]]
+        self.assertNotIn("Habitaciones", etiquetas)
+        self.assertNotIn("Oficinas", etiquetas)
+
+    def test_casa_no_guarda_oficinas(self):
+        self.registrar(tipo_inmueble="casa", habitaciones=3, oficinas=2)
+        inm = Inmueble.objects.get()
+        self.assertEqual((inm.habitaciones, inm.oficinas), (3, None))
+
+    def test_ph_exige_nombre(self):
+        resp = self.registrar(propiedad_horizontal="on")
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Escribe el nombre de la propiedad horizontal.")
+        self.assertFalse(Inmueble.objects.exists())
+
+    def test_ph_con_nombre_se_guarda_y_se_muestra(self):
+        self.registrar(propiedad_horizontal="on", nombre_conjunto="Conjunto Los Pinos", ascensores="on")
+        inm = Inmueble.objects.get()
+        self.assertTrue(inm.propiedad_horizontal)
+        campos = dict(self.client.get(reverse("inmueble_detail", args=[inm.pk])).context["campos"])
+        self.assertEqual(campos["Propiedad horizontal (PH)"], "Conjunto Los Pinos")
+        self.assertEqual(campos["Ascensores"], "Sí")
+
+    def test_sin_ph_no_va_nombre_ni_zonas_comunes(self):
+        self.registrar(nombre_conjunto="No debería guardarse", club_house="on", total_unidades="40")
+        inm = Inmueble.objects.get()
+        self.assertFalse(inm.propiedad_horizontal)
+        self.assertIsNone(inm.nombre_conjunto)
+        self.assertFalse(inm.club_house)
+        self.assertIsNone(inm.total_unidades)
+        etiquetas = [e for e, _ in self.client.get(reverse("inmueble_detail", args=[inm.pk])).context["campos"]]
+        self.assertNotIn("Propiedad horizontal (PH)", etiquetas)
+        self.assertNotIn("Total de unidades", etiquetas)
+
+    def test_bodega_sin_ph_conserva_ascensores(self):
+        from . import ficha
+        self.registrar(tipo_inmueble="bodega", oficinas=2, ascensores="on")
+        inm = Inmueble.objects.get()
+        self.assertFalse(inm.propiedad_horizontal)
+        self.assertTrue(inm.ascensores)
+        campos = dict(self.client.get(reverse("inmueble_detail", args=[inm.pk])).context["campos"])
+        self.assertEqual(campos["Ascensores"], "Sí")
+        filas = {e: v for s in ficha.contexto_ficha(inm)["secciones"] for e, v in s["filas"]}
+        self.assertEqual(filas["Ascensores"], "Sí")
+
+    def test_lote_no_lleva_ascensores(self):
+        self.registrar(tipo_inmueble="lote_construccion", ascensores="on")
+        self.assertFalse(Inmueble.objects.get().ascensores)
+
+    def test_garaje_ahora_se_llama_parqueadero(self):
+        resp = self.client.get(reverse("inmueble_create"))
+        self.assertContains(resp, "Parqueaderos")
+        self.assertNotContains(resp, "Garajes")
+
+    def test_registrar_propietario_nuevo_desde_el_inmueble(self):
+        datos = self.datos(propietario="", crear_propietario="1", **{
+            "nuevo-nombre_completo": "Carlos Díaz", "nuevo-numero_identificacion": "1012345678",
+            "nuevo-numero_contacto": "3001234567", "nuevo-correo": "carlos@ejemplo.com"})
+        resp = self.client.post(reverse("inmueble_create"), datos, follow=True)
+        nuevo = Propietario.objects.get(numero_identificacion="1012345678")
+        self.assertEqual(Inmueble.objects.get().propietario, nuevo)
+        self.assertContains(resp, "También se registró el propietario Carlos Díaz.")
+        self.assertContains(self.client.get(reverse("propietario_list")), "Carlos Díaz")
+
+    def test_propietario_nuevo_repetido_no_guarda_nada(self):
+        datos = self.datos(propietario="", crear_propietario="1", **{
+            "nuevo-nombre_completo": "Repetido", "nuevo-numero_identificacion": "81", "nuevo-numero_contacto": "1"})
+        resp = self.client.post(reverse("inmueble_create"), datos)
+        self.assertEqual(resp.status_code, 200)
+        self.assertFalse(Inmueble.objects.exists())
+        self.assertEqual(Propietario.objects.count(), 1)
+
+    def test_sin_propietario_ni_propietario_nuevo_pide_elegirlo(self):
+        resp = self.client.post(reverse("inmueble_create"), self.datos(propietario=""))
+        self.assertContains(resp, "Elige el propietario o marca «Registrar un propietario nuevo».")
+        self.assertFalse(Inmueble.objects.exists())
+
+    def test_migracion_convierte_los_datos_existentes(self):
+        import importlib
+        from django.apps import apps as registro
+        mig = importlib.import_module("inmuebles.migrations.0008_ajustes_estado_tipo_ph_oficinas")
+        crear = lambda **kw: Inmueble.objects.create(propietario=self.propietario, ciudad="C", direccion="D",
+                                                      valor_transaccion=1, **kw)
+        arriendo = crear(tipo_inmueble="casa", estado="disponible", nombre_conjunto="Los Pinos")
+        OfertaComercial.objects.create(inmueble=arriendo, modalidad="arriendo", valor=1)
+        reservado = crear(tipo_inmueble="apartamento", estado="reservado")
+        lote = crear(tipo_inmueble="lote", estado="vendido")
+        bodega = crear(tipo_inmueble="bodega", estado="disponible", habitaciones=3)
+        mig.convertir_datos(registro, None)
+        for o in (arriendo, reservado, lote, bodega):
+            o.refresh_from_db()
+        self.assertEqual((arriendo.estado, arriendo.propiedad_horizontal), ("arriendo", True))
+        self.assertEqual(reservado.estado, "no_disponible")
+        self.assertEqual((lote.tipo_inmueble, lote.estado), ("lote_vacio", "no_disponible"))
+        self.assertEqual((bodega.estado, bodega.oficinas, bodega.habitaciones), ("venta", 3, 0))

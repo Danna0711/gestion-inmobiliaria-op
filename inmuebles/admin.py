@@ -102,14 +102,14 @@ class InmuebleAdmin(admin.ModelAdmin):
     inlines = [OfertaInline, FotografiaInline, DocumentoInline, PolizaInline]
     fieldsets = (
         ("Captación", {"fields": ("propietario", ("id_captacion", "nombre_agente"), ("estado", "fecha_captacion"))}),
-        ("Ubicación", {"fields": (("ciudad", "departamento"), ("barrio", "direccion"), "nombre_conjunto")}),
+        ("Ubicación", {"fields": (("ciudad", "departamento"), ("barrio", "direccion"), ("propiedad_horizontal", "nombre_conjunto"))}),
         ("Características generales", {"fields": (
             "tipo_inmueble", ("estrato", "piso", "anos_construccion", "remodelado"),
-            ("area_construida", "area_privada"), ("habitaciones", "banos", "garajes", "depositos"),
+            ("area_construida", "area_privada"), ("habitaciones", "oficinas", "banos", "garajes", "depositos", "ascensores"),
             ("servicio_agua", "servicio_luz", "servicio_gas"),
         )}),
-        ("Zonas comunes del conjunto", {"classes": ("collapse",), "fields": (
-            ("aptos_por_piso", "total_unidades", "no_pisos"), ("ascensores", "club_house"),
+        ("Zonas comunes de la propiedad horizontal", {"classes": ("collapse",), "fields": (
+            ("aptos_por_piso", "total_unidades", "no_pisos"), "club_house",
             ("vigilancia", "parqueadero_visitantes"), "areas_comunes",
         )}),
         ("Datos de bodega y local", {"classes": ("collapse",), "fields": (

@@ -16,28 +16,28 @@
   {% endif %}
 
   {% for seccion in form.secciones %}
-  <div class="card shadow-sm mb-3 seccion" {% if seccion.tipos %}data-tipos="{{ seccion.tipos }}"{% endif %}>
+  <div class="card shadow-sm mb-3 seccion" {% if seccion.tipos %}data-tipos="{{ seccion.tipos }}"{% endif %}{% if seccion.solo_ph %} data-solo-ph="1"{% endif %}>
     <div class="card-header fw-semibold">{{ seccion.titulo }}</div>
     <div class="card-body">
       <div class="row g-3">
         {% for campo in seccion.campos %}
           {% if campo.field.widget.input_type == 'checkbox' %}
-            <div class="col-md-3 d-flex align-items-end">
+            <div class="col-md-3 d-flex align-items-end" data-campo="{{ campo.name }}">
               <div class="form-check">
                 {{ campo }}
                 <label class="form-check-label" for="{{ campo.id_for_label }}">{{ campo.label }}</label>
               </div>
             </div>
           {% else %}
-            <div class="{% if campo.widget_type == 'textarea' %}col-12{% else %}col-md-4{% endif %}">
+            <div class="{% if campo.widget_type == 'textarea' %}col-12{% else %}col-md-4{% endif %}" data-campo="{{ campo.name }}">
               <label class="form-label" for="{{ campo.id_for_label }}">
                 {{ campo.label }}{% if campo.field.required %} <span class="text-danger">*</span>{% endif %}
               </label>
               {{ campo }}
               {% if campo.name == 'propietario' %}
-                <div class="form-text">
-                  ¿No está en la lista?
-                  <a href="{% url 'propietario_create' %}?next={{ request.get_full_path|urlencode }}">Registrar propietario</a>
+                <div class="form-check mt-2">
+                  <input class="form-check-input" type="checkbox" name="crear_propietario" value="1" id="crear_propietario"{% if crear_propietario %} checked{% endif %}>
+                  <label class="form-check-label" for="crear_propietario">Registrar un propietario nuevo</label>
                 </div>
               {% endif %}
               {% if campo.help_text %}<div class="form-text">{{ campo.help_text }}</div>{% endif %}
@@ -46,6 +46,22 @@
           {% endif %}
         {% endfor %}
       </div>
+      {% if seccion.titulo == 'Captación' %}
+      <div id="bloque-nuevo-propietario" class="border rounded p-3 mt-3"{% if not crear_propietario %} hidden{% endif %}>
+        <div class="fw-semibold mb-2">Datos del propietario nuevo</div>
+        <p class="text-muted small mb-3">Se guarda junto con el inmueble y queda disponible en «Propietarios».</p>
+        {% for error in nuevo_propietario.non_field_errors %}<div class="alert alert-danger">{{ error }}</div>{% endfor %}
+        <div class="row g-3">
+          {% for campo in nuevo_propietario %}
+          <div class="col-md-6">
+            <label class="form-label" for="{{ campo.id_for_label }}">{{ campo.label }}{% if campo.field.required %} <span class="text-danger">*</span>{% endif %}</label>
+            {{ campo }}
+            {% for error in campo.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
     </div>
   </div>
   {% endfor %}
@@ -83,17 +99,44 @@
 
 {% block scripts %}
 <script>
-  // Muestra u oculta secciones según el tipo de inmueble seleccionado.
+  // Muestra u oculta secciones y campos según el tipo de inmueble y si es propiedad horizontal.
   (function () {
     var tipo = document.getElementById('id_tipo_inmueble');
-    if (!tipo) return;
+    var ph = document.getElementById('id_propiedad_horizontal');
+    var OFICINAS = ['bodega', 'local'], LOTES = ['lote_vacio', 'lote_construccion'];
+    function mostrar(el, si) { if (el) el.style.display = si ? '' : 'none'; }
+    function campo(nombre) { return document.querySelector('[data-campo="' + nombre + '"]'); }
     function actualizar() {
+      var t = tipo ? tipo.value : '';
       document.querySelectorAll('.seccion[data-tipos]').forEach(function (s) {
         var tipos = s.getAttribute('data-tipos').split(',');
-        s.style.display = (tipo.value === '' || tipos.indexOf(tipo.value) !== -1) ? '' : 'none';
+        mostrar(s, t === '' || tipos.indexOf(t) !== -1);
       });
+      // Bodega o local: oficinas en lugar de habitaciones. Lotes: ninguno de los dos.
+      mostrar(campo('habitaciones'), OFICINAS.indexOf(t) === -1 && LOTES.indexOf(t) === -1);
+      mostrar(campo('oficinas'), OFICINAS.indexOf(t) !== -1);
+      mostrar(campo('ascensores'), LOTES.indexOf(t) === -1);
+      // Propiedad horizontal: el nombre y las zonas comunes solo aparecen si se marca PH
+      var esPH = ph && ph.checked;
+      mostrar(campo('nombre_conjunto'), esPH);
+      document.querySelectorAll('.seccion[data-solo-ph]').forEach(function (s) { mostrar(s, esPH); });
     }
-    tipo.addEventListener('change', actualizar);
+    if (tipo) tipo.addEventListener('change', actualizar);
+    if (ph) ph.addEventListener('change', actualizar);
+    actualizar();
+  })();
+
+  // Propietario nuevo desde el mismo formulario
+  (function () {
+    var casilla = document.getElementById('crear_propietario');
+    var bloque = document.getElementById('bloque-nuevo-propietario');
+    var lista = document.getElementById('id_propietario');
+    if (!casilla || !bloque) return;
+    function actualizar() {
+      bloque.hidden = !casilla.checked;
+      if (lista) lista.disabled = casilla.checked;
+    }
+    casilla.addEventListener('change', actualizar);
     actualizar();
   })();
 

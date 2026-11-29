@@ -22,15 +22,23 @@ class Inmueble(models.Model):
         ("apartamento", "Apartamento"),
         ("bodega", "Bodega"),
         ("local", "Local"),
-        ("lote", "Lote"),
+        ("lote_vacio", "Lote vacío"),
+        ("lote_construccion", "Lote con construcción"),
         ("otro", "Otro"),
     ]
     ESTADO_CHOICES = [
-        ("disponible", "Disponible"),
-        ("reservado", "Reservado"),
-        ("vendido", "Vendido"),
-        ("arrendado", "Arrendado"),
+        ("venta", "Venta"),
+        ("arriendo", "Arriendo"),
+        ("no_disponible", "No disponible"),
     ]
+    # Tipos en los que se registran oficinas en lugar de habitaciones, y tipos sin ninguno de los dos
+    TIPOS_CON_OFICINAS = ("bodega", "local")
+    TIPOS_LOTE = ("lote_vacio", "lote_construccion")
+    # Campos que solo aplican a una propiedad horizontal (PH)
+    CAMPOS_PH = (
+        "nombre_conjunto", "aptos_por_piso", "total_unidades", "no_pisos",
+        "vigilancia", "parqueadero_visitantes", "areas_comunes", "club_house",
+    )
 
     propietario = models.ForeignKey(Propietario, on_delete=models.CASCADE, related_name="inmuebles", verbose_name="Propietario")
 
@@ -39,21 +47,23 @@ class Inmueble(models.Model):
     nombre_agente = models.CharField(max_length=100, blank=True, null=True, verbose_name="Nombre del agente")
     ciudad = models.CharField(max_length=100, verbose_name="Ciudad")
     tipo_inmueble = models.CharField(max_length=20, choices=TIPO_INMUEBLE_CHOICES, verbose_name="Tipo de inmueble")
-    estado = models.CharField(max_length=20, choices=ESTADO_CHOICES, default="disponible", verbose_name="Estado")
+    estado = models.CharField(max_length=20, choices=ESTADO_CHOICES, default="venta", verbose_name="Estado")
 
     departamento = models.CharField(max_length=100, blank=True, null=True, verbose_name="Departamento")
     barrio = models.CharField(max_length=100, blank=True, null=True, verbose_name="Barrio")
     direccion = models.CharField(max_length=200, verbose_name="Dirección")
-    nombre_conjunto = models.CharField(max_length=150, blank=True, null=True, verbose_name="Nombre del conjunto")
+    propiedad_horizontal = models.BooleanField(default=False, verbose_name="Propiedad horizontal (PH)")
+    nombre_conjunto = models.CharField(max_length=150, blank=True, null=True, verbose_name="Nombre de la PH")
     estrato = models.PositiveSmallIntegerField(blank=True, null=True, verbose_name="Estrato")
     piso = models.PositiveSmallIntegerField(blank=True, null=True, verbose_name="Piso")
     anos_construccion = models.PositiveSmallIntegerField(blank=True, null=True, verbose_name="Años de construcción")
     remodelado = models.BooleanField(default=False, verbose_name="Remodelado")
     area_construida = models.DecimalField(max_digits=8, decimal_places=2, blank=True, null=True, verbose_name="Área construida (m²)")
     area_privada = models.DecimalField(max_digits=8, decimal_places=2, blank=True, null=True, verbose_name="Área privada (m²)")
-    garajes = models.PositiveSmallIntegerField(default=0, verbose_name="Garajes")
+    garajes = models.PositiveSmallIntegerField(default=0, verbose_name="Parqueaderos")
     depositos = models.PositiveSmallIntegerField(default=0, verbose_name="Depósitos")
     habitaciones = models.PositiveSmallIntegerField(default=0, verbose_name="Habitaciones")
+    oficinas = models.PositiveSmallIntegerField(blank=True, null=True, verbose_name="Oficinas")
     banos = models.PositiveSmallIntegerField(default=0, verbose_name="Baños")
     servicio_agua = models.BooleanField(default=False, verbose_name="Servicio de agua")
     servicio_luz = models.BooleanField(default=False, verbose_name="Servicio de luz")
@@ -91,6 +101,29 @@ class Inmueble(models.Model):
         verbose_name = "inmueble"
         verbose_name_plural = "inmuebles"
         ordering = ["-id"]
+
+    def campos_que_no_aplican(self):
+        """Campos que no se muestran para este inmueble según su tipo y si es propiedad horizontal."""
+        ocultos = set()
+        if self.tipo_inmueble in self.TIPOS_CON_OFICINAS:
+            ocultos.add("habitaciones")
+        elif self.tipo_inmueble in self.TIPOS_LOTE:
+            ocultos.update({"habitaciones", "oficinas", "ascensores"})
+        else:
+            ocultos.add("oficinas")
+        if not self.propiedad_horizontal:
+            ocultos.update(self.CAMPOS_PH)
+        ocultos.add("propiedad_horizontal")  # se muestra a través del nombre de la PH
+        return ocultos
+
+    @property
+    def espacios(self):
+        """Habitaciones, oficinas o nada, según el tipo (columna del listado)."""
+        if self.tipo_inmueble in self.TIPOS_LOTE:
+            return "—"
+        if self.tipo_inmueble in self.TIPOS_CON_OFICINAS:
+            return f"{self.oficinas or 0} ofic."
+        return self.habitaciones
 
     def __str__(self):
         return f"{self.get_tipo_inmueble_display()} - {self.direccion}"

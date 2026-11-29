@@ -68,7 +68,7 @@
     <table class="table table-hover align-middle mb-0">
       <thead class="table-light">
         <tr>
-          <th>Tipo</th><th>Dirección</th><th>Ciudad / barrio</th><th class="text-center">Hab.</th><th>Propietario</th>
+          <th>Tipo</th><th>Dirección</th><th>Ciudad / barrio</th><th class="text-center" title="Habitaciones u oficinas">Hab. / ofic.</th><th>Propietario</th>
           <th class="text-end">Valor</th><th>Estado</th><th></th>
         </tr>
       </thead>
@@ -78,10 +78,10 @@
           <td>{{ i.get_tipo_inmueble_display }}</td>
           <td><a href="{% url 'inmueble_detail' i.pk %}">{{ i.direccion }}</a></td>
           <td>{{ i.ciudad }}{% if i.barrio %}<div class="text-muted small">{{ i.barrio }}</div>{% endif %}</td>
-          <td class="text-center">{{ i.habitaciones }}</td>
+          <td class="text-center text-nowrap">{{ i.espacios }}</td>
           <td>{{ i.propietario.nombre_completo }}</td>
           <td class="text-end">{{ i.valor_transaccion|pesos }}{% if i.num_ofertas > 1 %}<div class="text-muted small">{{ i.num_ofertas }} ofertas</div>{% endif %}</td>
-          <td><span class="badge text-bg-secondary">{{ i.get_estado_display }}</span></td>
+          <td><span class="badge {% if i.estado == 'venta' %}text-bg-success{% elif i.estado == 'arriendo' %}text-bg-primary{% else %}text-bg-secondary{% endif %}">{{ i.get_estado_display }}</span></td>
           <td class="text-end text-nowrap">
             <a class="btn btn-sm btn-outline-primary" href="{% url 'inmueble_update' i.pk %}">Editar</a>
             <a class="btn btn-sm btn-outline-danger" href="{% url 'inmueble_delete' i.pk %}">Eliminar</a>

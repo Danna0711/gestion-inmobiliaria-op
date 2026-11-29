@@ -54,24 +54,24 @@ class InmuebleForm(BootstrapFormMixin, forms.ModelForm):
 
     SECCIONES = [
         ("Captación", ["propietario", "id_captacion", "nombre_agente", "estado"], None),
-        ("Ubicación", ["ciudad", "departamento", "barrio", "direccion", "nombre_conjunto"], None),
+        ("Ubicación", ["ciudad", "departamento", "barrio", "direccion", "propiedad_horizontal", "nombre_conjunto"], None),
         (
             "Características generales",
             [
                 "tipo_inmueble", "estrato", "piso", "anos_construccion", "remodelado",
-                "area_construida", "area_privada", "habitaciones", "banos",
-                "garajes", "depositos",
+                "area_construida", "area_privada", "habitaciones", "oficinas", "banos",
+                "garajes", "depositos", "ascensores",
             ],
             None,
         ),
         ("Servicios", ["servicio_agua", "servicio_luz", "servicio_gas"], None),
         (
-            "Zonas comunes del conjunto",
+            "Zonas comunes de la propiedad horizontal",
             [
-                "aptos_por_piso", "total_unidades", "no_pisos", "ascensores",
+                "aptos_por_piso", "total_unidades", "no_pisos",
                 "vigilancia", "parqueadero_visitantes", "areas_comunes", "club_house",
             ],
-            ["casa", "apartamento", "local", "otro"],
+            "ph",  # solo si se marca «Propiedad horizontal (PH)»
         ),
         (
             "Datos de bodega y local",
@@ -99,6 +99,38 @@ class InmuebleForm(BootstrapFormMixin, forms.ModelForm):
                 self.fields[nombre].help_text = ayuda
         if "informacion_adicional" in self.fields:
             self.fields["informacion_adicional"].widget.attrs["rows"] = 5
+        if "nombre_conjunto" in self.fields:
+            self.fields["nombre_conjunto"].label = "Nombre de la PH"
+            self.fields["nombre_conjunto"].widget.attrs["placeholder"] = "Ej.: Conjunto Residencial Los Pinos"
+        if "propietario" in self.fields:
+            self.fields["propietario"].required = False  # se valida en clean(): existente o nuevo
+
+    # La vista lo pone en True cuando el propietario se registra desde este mismo formulario
+    crear_propietario = False
+
+    def clean(self):
+        datos = super().clean()
+        if "propietario" in self.fields and not self.crear_propietario and not datos.get("propietario"):
+            self.add_error("propietario", "Elige el propietario o marca «Registrar un propietario nuevo».")
+        tipo = datos.get("tipo_inmueble")
+        # Oficinas solo para bodegas y locales; en lotes no hay habitaciones ni oficinas
+        if tipo in Inmueble.TIPOS_CON_OFICINAS:
+            datos["habitaciones"] = 0
+        elif tipo in Inmueble.TIPOS_LOTE:
+            datos["habitaciones"] = 0
+            datos["oficinas"] = None
+            datos["ascensores"] = False
+        else:
+            datos["oficinas"] = None
+        # Propiedad horizontal: si se marca, se escribe su nombre; si no, no va nada
+        if datos.get("propiedad_horizontal"):
+            if not (datos.get("nombre_conjunto") or "").strip():
+                self.add_error("nombre_conjunto", "Escribe el nombre de la propiedad horizontal.")
+        else:
+            for campo in Inmueble.CAMPOS_PH:
+                if campo in self.fields:
+                    datos[campo] = False if isinstance(self.fields[campo], forms.BooleanField) else None
+        return datos
 
     def secciones(self):
         """Devuelve las secciones con sus campos ya enlazados al formulario."""
@@ -108,9 +140,11 @@ class InmuebleForm(BootstrapFormMixin, forms.ModelForm):
             campos = [self[n] for n in nombres if n in self.fields]
             usados.update(n for n in nombres if n in self.fields)
             if campos:
-                resultado.append(
-                    {"titulo": titulo, "campos": campos, "tipos": ",".join(tipos) if tipos else ""}
-                )
+                resultado.append({
+                    "titulo": titulo, "campos": campos,
+                    "tipos": ",".join(tipos) if isinstance(tipos, (list, tuple)) else "",
+                    "solo_ph": tipos == "ph",
+                })
         restantes = [self[n] for n in self.fields if n not in usados]
         if restantes:
             resultado.append({"titulo": "Otros datos", "campos": restantes, "tipos": ""})

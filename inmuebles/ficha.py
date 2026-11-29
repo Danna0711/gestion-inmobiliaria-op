@@ -47,14 +47,14 @@ SECCIONES_FICHA = [
         "Características",
         [
             "estrato", "piso", "anos_construccion", "remodelado", "area_construida",
-            "area_privada", "habitaciones", "banos", "garajes", "depositos",
+            "area_privada", "habitaciones", "oficinas", "banos", "garajes", "depositos", "ascensores",
         ],
     ),
     ("Servicios", ["servicio_agua", "servicio_luz", "servicio_gas"]),
     (
         "Zonas comunes",
         [
-            "aptos_por_piso", "total_unidades", "no_pisos", "ascensores", "vigilancia",
+            "aptos_por_piso", "total_unidades", "no_pisos", "vigilancia",
             "parqueadero_visitantes", "areas_comunes", "club_house",
         ],
     ),
@@ -100,9 +100,12 @@ def _valor_legible(inmueble, campo):
 
 def contexto_ficha(inmueble, usuario=None):
     secciones = []
+    no_aplican = inmueble.campos_que_no_aplican()
     for titulo, campos in SECCIONES_FICHA:
         filas = []
         for campo in campos:
+            if campo in no_aplican:
+                continue
             valor = _valor_legible(inmueble, campo)
             if valor is not None:
                 etiqueta = formato.ETIQUETAS.get(campo, campo)
@@ -165,7 +168,7 @@ def mensaje_compartir(inmueble):
     lugar = ", ".join(p for p in [inmueble.barrio, inmueble.ciudad] if p)
     del_tipo = {
         "casa": "de la casa", "bodega": "de la bodega", "apartamento": "del apartamento",
-        "local": "del local", "lote": "del lote",
+        "local": "del local", "lote_vacio": "del lote", "lote_construccion": "del lote",
     }.get(inmueble.tipo_inmueble, "del inmueble")
     lineas = [
         f"Te comparto la ficha {del_tipo} en {lugar}.",

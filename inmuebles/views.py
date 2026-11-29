@@ -133,8 +133,9 @@ class InmuebleDetailView(LoginRequiredMixin, DetailView):
         obj = self.object
         campos = []
         tiene_ofertas = obj.ofertas.exists()
+        no_aplican = obj.campos_que_no_aplican()
         for f in obj._meta.fields:
-            if f.name in ("id", "propietario", "informacion_adicional"):
+            if f.name in ("id", "propietario", "informacion_adicional") or f.name in no_aplican:
                 continue
             # Con ofertas registradas, los valores se muestran en la tarjeta de ofertas
             if tiene_ofertas and f.name in ("valor_transaccion", "valor_administracion"):
@@ -194,19 +195,33 @@ class _InmuebleConOfertasMixin:
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx.setdefault("ofertas", self.get_ofertas())
+        ctx.setdefault("nuevo_propietario", PropietarioForm(prefix="nuevo"))
+        ctx.setdefault("crear_propietario", False)
         ctx["titulo"] = self.titulo
         return ctx
 
     def post(self, request, *args, **kwargs):
         self.object = self.get_object() if self.es_edicion else None
+        crear = request.POST.get("crear_propietario") == "1"
         form = self.get_form()
+        form.crear_propietario = crear
         ofertas = self.get_ofertas(request.POST)
-        if form.is_valid() and ofertas.is_valid():
-            return self.guardar(form, ofertas)
-        return self.render_to_response(self.get_context_data(form=form, ofertas=ofertas))
+        nuevo = PropietarioForm(request.POST if crear else None, prefix="nuevo")
+        validos = [form.is_valid(), ofertas.is_valid(), nuevo.is_valid() if crear else True]
+        if all(validos):
+            return self.guardar(form, ofertas, nuevo if crear else None)
+        return self.render_to_response(self.get_context_data(
+            form=form, ofertas=ofertas, nuevo_propietario=nuevo, crear_propietario=crear,
+        ))
 
     @transaction.atomic
-    def guardar(self, form, ofertas):
+    def guardar(self, form, ofertas, nuevo_propietario=None):
+        mensaje = self.mensaje_exito
+        # El propietario nuevo se guarda en la misma transacción: si algo falla, no queda a medias
+        if nuevo_propietario is not None:
+            propietario = nuevo_propietario.save()
+            form.instance.propietario = propietario
+            mensaje += f" También se registró el propietario {propietario.nombre_completo}."
         # El valor principal del inmueble (listado y orden por precio) es el de la primera oferta
         primera = ofertas.ofertas_vigentes()[0].cleaned_data
         form.instance.valor_transaccion = primera["valor"]
@@ -214,7 +229,7 @@ class _InmuebleConOfertasMixin:
         self.object = form.save()
         ofertas.instance = self.object
         ofertas.save()
-        messages.success(self.request, self.mensaje_exito)
+        messages.success(self.request, mensaje)
         return redirect(self.get_success_url())
 
 
