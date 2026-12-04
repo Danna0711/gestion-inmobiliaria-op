@@ -1,0 +1,16 @@
+{% load formatos %}{% if adjuntos %}
+<div class="mb-3">
+  <div class="form-label">Documentos cargados</div>
+  <ul class="list-group">
+    {% for a in adjuntos %}
+    <li class="list-group-item d-flex justify-content-between align-items-center gap-2">
+      <a href="{{ a.archivo.url }}" target="_blank" rel="noopener" class="text-truncate">{{ a.archivo.name|basename }}</a>
+      <label class="form-check-label text-nowrap small">
+        <input class="form-check-input me-1" type="checkbox" name="quitar_archivo" value="{{ a.pk }}"> Quitar
+      </label>
+    </li>
+    {% endfor %}
+  </ul>
+  <div class="form-text">Marca «Quitar» en los que quieras eliminar y pulsa Guardar.</div>
+</div>
+{% endif %}

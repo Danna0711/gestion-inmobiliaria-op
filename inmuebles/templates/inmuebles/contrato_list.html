@@ -28,7 +28,7 @@
   <div class="table-responsive">
     <table class="table table-hover align-middle mb-0">
       <thead class="table-light">
-        <tr><th>Contrato</th><th>Inmueble</th><th>Vencimiento</th><th>Estado</th><th>Documento</th><th></th></tr>
+        <tr><th>Contrato</th><th>Inmueble</th><th>Vencimiento</th><th>Estado</th><th>Documentos</th><th></th></tr>
       </thead>
       <tbody>
       {% for c in contratos %}
@@ -37,7 +37,7 @@
           <td>{% if c.inmueble %}<a href="{% url 'inmueble_detail' c.inmueble.pk %}">{{ c.inmueble.direccion }}</a>{% else %}<span class="text-muted">Independiente</span>{% endif %}</td>
           <td>{{ c.fecha_vencimiento|date:"d/m/Y" }}</td>
           <td><span class="badge {% if c.estado == 'vencida' %}text-bg-danger{% elif c.estado == 'por_vencer' %}text-bg-warning{% else %}text-bg-success{% endif %}">{{ c.estado_texto }}</span></td>
-          <td>{% if c.archivo %}<a href="{{ c.archivo.url }}" target="_blank" rel="noopener">Ver</a>{% else %}<span class="text-muted">—</span>{% endif %}</td>
+          <td>{% include "inmuebles/_adjuntos.html" with adjuntos=c.archivos.all %}</td>
           <td class="text-end text-nowrap">
             <a class="btn btn-sm btn-outline-primary" href="{% url 'contrato_update' c.pk %}">Editar</a>
             <form method="post" action="{% url 'contrato_delete' c.pk %}" class="d-inline"

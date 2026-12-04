@@ -217,6 +217,8 @@ class MultipleDocumentField(forms.FileField):
         else:
             resultado = [limpiar_uno(data, initial)] if data else []
         if not resultado:
+            if not self.required:
+                return []
             raise forms.ValidationError(self.error_messages["required"], code="required")
         for archivo in resultado:
             extension = archivo.name.rsplit(".", 1)[-1].lower() if "." in archivo.name else ""
@@ -242,23 +244,6 @@ class DocumentoSubirForm(forms.Form):
 
 # ------------------------------- PÓLIZAS -------------------------------
 
-def validar_documento_adjunto(archivo):
-    """Valida el formato y el tamaño de un documento adjunto (pólizas y contratos)."""
-    # Si no se subió uno nuevo (o se marcó "borrar"), no hay nada que validar
-    if not archivo or not hasattr(archivo, "size") or not hasattr(archivo, "content_type"):
-        return archivo
-    extension = archivo.name.rsplit(".", 1)[-1].lower() if "." in archivo.name else ""
-    if extension not in EXTENSIONES_DOCUMENTO:
-        raise forms.ValidationError(
-            f"«{archivo.name}» no es un formato permitido (usa PDF, Word, Excel, JPG o PNG)."
-        )
-    if archivo.size > TAMANO_MAXIMO_DOCUMENTO:
-        raise forms.ValidationError(
-            f"El documento «{archivo.name}» supera el tamaño máximo de 15 MB."
-        )
-    return archivo
-
-
 class _InmuebleOpcionalMixin:
     """Muestra el inmueble como una lista opcional: se puede dejar sin inmueble."""
 
@@ -282,24 +267,22 @@ class PolizaForm(_InmuebleOpcionalMixin, BootstrapFormMixin, forms.ModelForm):
 
     class Meta:
         model = Poliza
-        fields = ["inmueble", "tomador", "nombre_poliza", "valor", "fecha_vencimiento", "numero_contrato", "archivo"]
+        fields = ["inmueble", "tomador", "nombre_poliza", "valor", "fecha_vencimiento", "numero_contrato"]
         widgets = {
             "fecha_vencimiento": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
-            "archivo": forms.ClearableFileInput(
-                attrs={"accept": ".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png"}
-            ),
         }
+
+    # Varios documentos por póliza (se guardan en ArchivoPoliza)
+    archivos = MultipleDocumentField(
+        label="Documentos de la póliza (opcional)", required=False,
+        help_text="Puedes elegir varios a la vez. PDF, Word, Excel, JPG o PNG, hasta 15 MB cada uno.",
+    )
 
     def __init__(self, *args, con_inmueble=True, **kwargs):
         super().__init__(*args, **kwargs)
         self.preparar_inmueble(con_inmueble)
         self.aplicar_estilos()
         self.fields["tomador"].label = "Tomador o asegurado (opcional)"
-        self.fields["archivo"].label = "Documento de la póliza (opcional)"
-        self.fields["archivo"].help_text = "PDF, Word, Excel, JPG o PNG, hasta 15 MB."
-
-    def clean_archivo(self):
-        return validar_documento_adjunto(self.cleaned_data.get("archivo"))
 
     def clean_valor(self):
         valor = self.cleaned_data["valor"]
@@ -322,24 +305,22 @@ class ContratoForm(_InmuebleOpcionalMixin, BootstrapFormMixin, forms.ModelForm):
 
     class Meta:
         model = Contrato
-        fields = ["nombre", "fecha_vencimiento", "inmueble", "archivo"]
+        fields = ["nombre", "fecha_vencimiento", "inmueble"]
         widgets = {
             "fecha_vencimiento": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
-            "archivo": forms.ClearableFileInput(
-                attrs={"accept": ".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png"}
-            ),
         }
+
+    # Varios documentos por contrato (se guardan en ArchivoContrato)
+    archivos = MultipleDocumentField(
+        label="Documentos del contrato (opcional)", required=False,
+        help_text="Puedes elegir varios a la vez. PDF, Word, Excel, JPG o PNG, hasta 15 MB cada uno.",
+    )
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.preparar_inmueble(True)
         self.aplicar_estilos()
         self.fields["nombre"].widget.attrs["placeholder"] = "Ej.: Arrendamiento local Calle 80, Consignación bodega Funza"
-        self.fields["archivo"].label = "Documento del contrato (opcional)"
-        self.fields["archivo"].help_text = "PDF, Word, Excel, JPG o PNG, hasta 15 MB."
-
-    def clean_archivo(self):
-        return validar_documento_adjunto(self.cleaned_data.get("archivo"))
 
 
 # --------------------------- BÚSQUEDA Y FILTROS ---------------------------

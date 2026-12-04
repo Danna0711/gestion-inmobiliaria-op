@@ -183,7 +183,7 @@
     <div class="table-responsive">
       <table class="table align-middle mb-0">
         <thead class="table-light">
-          <tr><th>Póliza</th><th>N.º de contrato</th><th class="text-end">Valor</th><th>Vencimiento</th><th>Estado</th><th>Documento</th><th></th></tr>
+          <tr><th>Póliza</th><th>N.º de contrato</th><th class="text-end">Valor</th><th>Vencimiento</th><th>Estado</th><th>Documentos</th><th></th></tr>
         </thead>
         <tbody>
         {% for p in polizas %}
@@ -196,9 +196,7 @@
               <span class="badge {% if p.estado == 'vencida' %}text-bg-danger{% elif p.estado == 'por_vencer' %}text-bg-warning{% else %}text-bg-success{% endif %}">{{ p.texto }}</span>
             </td>
             <td>
-              {% if p.obj.archivo %}
-                <a href="{{ p.obj.archivo.url }}" target="_blank" rel="noopener">{{ p.obj.archivo.name|basename }}</a>
-              {% else %}<span class="text-muted">—</span>{% endif %}
+              {% include "inmuebles/_adjuntos.html" with adjuntos=p.obj.archivos.all %}
             </td>
             <td class="text-end text-nowrap">
               <a class="btn btn-sm btn-outline-primary" href="{% url 'poliza_update' p.obj.pk %}">Editar</a>
@@ -229,7 +227,7 @@
     <div class="table-responsive">
       <table class="table align-middle mb-0">
         <thead class="table-light">
-          <tr><th>Contrato</th><th>Vencimiento</th><th>Estado</th><th>Documento</th><th></th></tr>
+          <tr><th>Contrato</th><th>Vencimiento</th><th>Estado</th><th>Documentos</th><th></th></tr>
         </thead>
         <tbody>
         {% for c in contratos %}
@@ -237,7 +235,7 @@
             <td>{{ c.obj.nombre }}</td>
             <td>{{ c.obj.fecha_vencimiento|date:"d/m/Y" }}</td>
             <td><span class="badge {% if c.estado == 'vencida' %}text-bg-danger{% elif c.estado == 'por_vencer' %}text-bg-warning{% else %}text-bg-success{% endif %}">{{ c.texto }}</span></td>
-            <td>{% if c.obj.archivo %}<a href="{{ c.obj.archivo.url }}" target="_blank" rel="noopener">{{ c.obj.archivo.name|basename }}</a>{% else %}<span class="text-muted">—</span>{% endif %}</td>
+            <td>{% include "inmuebles/_adjuntos.html" with adjuntos=c.obj.archivos.all %}</td>
             <td class="text-end"><a class="btn btn-sm btn-outline-primary" href="{% url 'contrato_update' c.obj.pk %}">Editar</a></td>
           </tr>
         {% endfor %}

@@ -1,5 +1,5 @@
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import TestCase, TransactionTestCase
 from django.urls import reverse
 
 from .models import Inmueble, Propietario
@@ -174,7 +174,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
 from PIL import Image
 
-from .models import Fotografia
+from .models import ArchivoContrato, ArchivoPoliza, Fotografia
 
 MEDIA_TEMPORAL = tempfile.mkdtemp()
 
@@ -593,72 +593,98 @@ class PolizaDocumentoTests(TestCase):
         d.update(extra)
         return d
 
-    def crear(self, archivo=None):
+    def crear(self, *archivos):
         datos = self.datos()
-        if archivo:
-            datos["archivo"] = archivo
+        if archivos:
+            datos["archivos"] = list(archivos)
         return self.client.post(reverse("poliza_create", args=[self.inmueble.pk]), datos)
 
     def test_registrar_poliza_con_documento(self):
         resp = self.crear(pdf_de_prueba("poliza.pdf"))
         self.assertRedirects(resp, reverse("inmueble_detail", args=[self.inmueble.pk]))
         poliza = self.inmueble.polizas.get()
-        self.assertTrue(poliza.archivo.name.endswith(".pdf"))
+        self.assertTrue(poliza.archivos.get().archivo.name.endswith(".pdf"))
         detalle = self.client.get(reverse("inmueble_detail", args=[self.inmueble.pk]))
         self.assertContains(detalle, "poliza")
+
+    def test_registrar_poliza_con_varios_documentos(self):
+        self.crear(pdf_de_prueba("poliza.pdf"), pdf_de_prueba("anexo.pdf"), pdf_de_prueba("recibo.pdf"))
+        poliza = self.inmueble.polizas.get()
+        self.assertEqual(poliza.archivos.count(), 3)
+        detalle = self.client.get(reverse("inmueble_detail", args=[self.inmueble.pk]))
+        for nombre in ("poliza", "anexo", "recibo"):
+            self.assertContains(detalle, nombre)
 
     def test_documento_es_opcional(self):
         self.crear()
         self.assertEqual(self.inmueble.polizas.count(), 1)
-        self.assertFalse(self.inmueble.polizas.get().archivo)
+        self.assertFalse(self.inmueble.polizas.get().archivos.exists())
 
     def test_formato_no_permitido_se_rechaza(self):
         malo = SimpleUploadedFile("virus.exe", b"MZ", content_type="application/octet-stream")
-        resp = self.crear(malo)
+        resp = self.crear(pdf_de_prueba("bueno.pdf"), malo)
         self.assertEqual(self.inmueble.polizas.count(), 0)
         self.assertContains(resp, "no es un formato permitido")
 
-    def test_reemplazar_documento_borra_el_anterior(self):
+    def test_editar_agrega_documentos_sin_borrar_los_anteriores(self):
         self.crear(pdf_de_prueba("uno.pdf"))
         poliza = self.inmueble.polizas.get()
-        ruta_vieja = poliza.archivo.path
-        datos = self.datos(archivo=pdf_de_prueba("dos.pdf"))
+        ruta = poliza.archivos.get().archivo.path
+        datos = self.datos(archivos=[pdf_de_prueba("dos.pdf")])
         self.client.post(reverse("poliza_update", args=[poliza.pk]), datos)
-        poliza.refresh_from_db()
-        self.assertNotEqual(poliza.archivo.path, ruta_vieja)
-        self.assertTrue(os.path.exists(poliza.archivo.path))
-        self.assertFalse(os.path.exists(ruta_vieja))
+        self.assertEqual(poliza.archivos.count(), 2)
+        self.assertTrue(os.path.exists(ruta))
 
     def test_editar_sin_subir_archivo_conserva_el_actual(self):
         self.crear(pdf_de_prueba("uno.pdf"))
         poliza = self.inmueble.polizas.get()
-        ruta = poliza.archivo.path
+        ruta = poliza.archivos.get().archivo.path
         self.client.post(reverse("poliza_update", args=[poliza.pk]), self.datos(nombre_poliza="Otro nombre"))
         poliza.refresh_from_db()
         self.assertEqual(poliza.nombre_poliza, "Otro nombre")
-        self.assertEqual(poliza.archivo.path, ruta)
+        self.assertEqual(poliza.archivos.get().archivo.path, ruta)
         self.assertTrue(os.path.exists(ruta))
 
-    def test_quitar_documento_borra_el_archivo(self):
+    def test_quitar_un_documento_borra_solo_ese_archivo(self):
+        self.crear(pdf_de_prueba("uno.pdf"), pdf_de_prueba("dos.pdf"))
+        poliza = self.inmueble.polizas.get()
+        uno, dos = poliza.archivos.all()
+        ruta_uno, ruta_dos = uno.archivo.path, dos.archivo.path
+        self.client.post(reverse("poliza_update", args=[poliza.pk]), self.datos(quitar_archivo=[str(uno.pk)]))
+        self.assertEqual(list(poliza.archivos.all()), [dos])
+        self.assertFalse(os.path.exists(ruta_uno))
+        self.assertTrue(os.path.exists(ruta_dos))
+
+    def test_no_se_pueden_quitar_documentos_de_otra_poliza(self):
+        self.crear(pdf_de_prueba("ajeno.pdf"))
+        ajena = self.inmueble.polizas.get()
+        adjunto = ajena.archivos.get()
+        self.crear()
+        otra = self.inmueble.polizas.exclude(pk=ajena.pk).get()
+        self.client.post(reverse("poliza_update", args=[otra.pk]), self.datos(quitar_archivo=[str(adjunto.pk)]))
+        self.assertTrue(ArchivoPoliza.objects.filter(pk=adjunto.pk).exists())
+        self.assertTrue(os.path.exists(adjunto.archivo.path))
+
+    def test_formulario_de_edicion_muestra_los_documentos_para_quitar(self):
         self.crear(pdf_de_prueba("uno.pdf"))
         poliza = self.inmueble.polizas.get()
-        ruta = poliza.archivo.path
-        self.client.post(reverse("poliza_update", args=[poliza.pk]), self.datos(**{"archivo-clear": "on"}))
-        poliza.refresh_from_db()
-        self.assertFalse(poliza.archivo)
-        self.assertFalse(os.path.exists(ruta))
+        resp = self.client.get(reverse("poliza_update", args=[poliza.pk]))
+        self.assertContains(resp, 'name="quitar_archivo"')
+        self.assertContains(resp, 'multiple')
 
-    def test_eliminar_poliza_borra_el_archivo(self):
-        self.crear(pdf_de_prueba())
+    def test_eliminar_poliza_borra_todos_sus_archivos(self):
+        self.crear(pdf_de_prueba("a.pdf"), pdf_de_prueba("b.pdf"))
         poliza = self.inmueble.polizas.get()
-        ruta = poliza.archivo.path
+        rutas = [a.archivo.path for a in poliza.archivos.all()]
         self.client.post(reverse("poliza_delete", args=[poliza.pk]))
         self.assertEqual(Poliza.objects.count(), 0)
-        self.assertFalse(os.path.exists(ruta))
+        self.assertFalse(ArchivoPoliza.objects.exists())
+        for ruta in rutas:
+            self.assertFalse(os.path.exists(ruta))
 
     def test_eliminar_inmueble_borra_archivos_de_polizas(self):
         self.crear(pdf_de_prueba())
-        ruta = self.inmueble.polizas.get().archivo.path
+        ruta = self.inmueble.polizas.get().archivos.get().archivo.path
         self.client.post(reverse("inmueble_delete", args=[self.inmueble.pk]))
         self.assertFalse(os.path.exists(ruta))
 
@@ -1564,13 +1590,13 @@ class PolizaIndependienteTests(TestCase):
     def test_registrar_poliza_sin_inmueble(self):
         resp = self.client.post(reverse("poliza_create_independiente"), {
             "tomador": "Carlos Pérez", "nombre_poliza": "Arrendamiento", "valor": "500000",
-            "fecha_vencimiento": self.vence, "archivo": pdf_de_prueba("poliza.pdf"),
+            "fecha_vencimiento": self.vence, "archivos": pdf_de_prueba("poliza.pdf"),
         })
         self.assertRedirects(resp, reverse("poliza_alertas") + "?todas=1")
         poliza = Poliza.objects.get()
         self.assertIsNone(poliza.inmueble)
         self.assertEqual(poliza.tomador, "Carlos Pérez")
-        self.assertTrue(poliza.archivo)
+        self.assertEqual(poliza.archivos.count(), 1)
 
     def test_sin_inmueble_exige_tomador(self):
         resp = self.client.post(reverse("poliza_create_independiente"), {
@@ -1622,12 +1648,13 @@ class ContratoTests(TestCase):
     def test_registrar_contrato_independiente_con_documento(self):
         resp = self.client.post(reverse("contrato_create"), {
             "nombre": "Arrendamiento local", "fecha_vencimiento": (self.hoy + timedelta(days=400)).isoformat(),
-            "archivo": pdf_de_prueba("contrato.pdf"),
+            "archivos": [pdf_de_prueba("contrato.pdf"), pdf_de_prueba("otrosi.pdf")],
         })
         self.assertRedirects(resp, reverse("contrato_list"))
         contrato = Contrato.objects.get()
         self.assertIsNone(contrato.inmueble)
-        self.assertTrue(contrato.archivo.name.startswith("contratos/"))
+        self.assertEqual(contrato.archivos.count(), 2)
+        self.assertTrue(all(a.archivo.name.startswith("contratos/") for a in contrato.archivos.all()))
 
     def test_registrar_contrato_de_un_inmueble_y_verlo_en_su_detalle(self):
         resp = self.client.get(reverse("contrato_create") + f"?inmueble={self.inmueble.pk}")
@@ -1643,26 +1670,31 @@ class ContratoTests(TestCase):
     def test_rechaza_documento_no_permitido(self):
         resp = self.client.post(reverse("contrato_create"), {
             "nombre": "X", "fecha_vencimiento": self.hoy.isoformat(),
-            "archivo": pdf_de_prueba("virus.exe", b"MZ"),
+            "archivos": pdf_de_prueba("virus.exe", b"MZ"),
         })
         self.assertEqual(resp.status_code, 200)
         self.assertFalse(Contrato.objects.exists())
+        self.assertContains(resp, "no es un formato permitido")
 
     def test_editar_y_eliminar_contrato_borra_el_archivo(self):
         self.client.post(reverse("contrato_create"), {
-            "nombre": "A", "fecha_vencimiento": self.hoy.isoformat(), "archivo": pdf_de_prueba("a.pdf"),
+            "nombre": "A", "fecha_vencimiento": self.hoy.isoformat(), "archivos": pdf_de_prueba("a.pdf"),
         })
         contrato = Contrato.objects.get()
-        ruta = contrato.archivo.path
+        primero = contrato.archivos.get()
         self.client.post(reverse("contrato_update", args=[contrato.pk]), {
             "nombre": "A renovado", "fecha_vencimiento": (self.hoy + timedelta(days=365)).isoformat(),
+            "archivos": pdf_de_prueba("b.pdf"), "quitar_archivo": [str(primero.pk)],
         })
         contrato.refresh_from_db()
         self.assertEqual(contrato.nombre, "A renovado")
+        import os
+        self.assertFalse(os.path.exists(primero.archivo.path))
+        segundo = contrato.archivos.get()
+        self.assertTrue(segundo.archivo.name.endswith(".pdf"))
         self.client.post(reverse("contrato_delete", args=[contrato.pk]))
         self.assertFalse(Contrato.objects.exists())
-        import os
-        self.assertFalse(os.path.exists(ruta))
+        self.assertFalse(os.path.exists(segundo.archivo.path))
 
     def test_aviso_de_contratos_90_dias_y_de_polizas_30_dias(self):
         self.assertEqual(formato_act17.estado_contrato(self.hoy + timedelta(days=90), self.hoy)[0], "por_vencer")
@@ -1856,3 +1888,37 @@ class AjustesFichaInmuebleTests(TestCase):
         self.assertEqual(reservado.estado, "no_disponible")
         self.assertEqual((lote.tipo_inmueble, lote.estado), ("lote_vacio", "no_disponible"))
         self.assertEqual((bodega.estado, bodega.oficinas, bodega.habitaciones), ("venta", 3, 0))
+
+
+# ================ VARIOS DOCUMENTOS POR PÓLIZA Y CONTRATO (03/12) ================
+
+class MigracionVariosDocumentosTests(TransactionTestCase):
+    """La migración 0009 conserva el documento que ya tenía cada póliza y contrato."""
+
+    def test_el_documento_anterior_pasa_a_la_lista(self):
+        from django.db import connection
+        from django.db.migrations.executor import MigrationExecutor
+        antes = [("inmuebles", "0008_ajustes_estado_tipo_ph_oficinas")]
+        despues = [("inmuebles", "0009_varios_documentos_polizas_contratos")]
+        ejecutor = MigrationExecutor(connection)
+        ejecutor.migrate(antes)
+        viejo = ejecutor.loader.project_state(antes).apps
+        Poliza0 = viejo.get_model("inmuebles", "Poliza")
+        Contrato0 = viejo.get_model("inmuebles", "Contrato")
+        con_doc = Poliza0.objects.create(tomador="T", nombre_poliza="P", valor=1,
+                                         fecha_vencimiento="2027-01-01", archivo="inmuebles/polizas/vieja.pdf")
+        Poliza0.objects.create(tomador="T", nombre_poliza="Sin", valor=1, fecha_vencimiento="2027-01-01")
+        contrato = Contrato0.objects.create(nombre="C", fecha_vencimiento="2027-01-01", archivo="contratos/viejo.pdf")
+        ejecutor = MigrationExecutor(connection)
+        ejecutor.loader.build_graph()
+        ejecutor.migrate(despues)
+        nuevo = ejecutor.loader.project_state(despues).apps
+        AP = nuevo.get_model("inmuebles", "ArchivoPoliza")
+        AC = nuevo.get_model("inmuebles", "ArchivoContrato")
+        self.assertEqual(list(AP.objects.values_list("poliza_id", "archivo")),
+                         [(con_doc.pk, "inmuebles/polizas/vieja.pdf")])
+        self.assertEqual(list(AC.objects.values_list("contrato_id", "archivo")),
+                         [(contrato.pk, "contratos/viejo.pdf")])
+        ejecutor = MigrationExecutor(connection)
+        ejecutor.loader.build_graph()
+        ejecutor.migrate(ejecutor.loader.graph.leaf_nodes())

@@ -24,7 +24,7 @@
       <thead class="table-light">
         <tr>
           <th>Inmueble o tomador</th><th>Póliza</th><th>N.º de contrato</th>
-          <th class="text-end">Valor</th><th>Vencimiento</th><th>Estado</th><th>Documento</th><th></th>
+          <th class="text-end">Valor</th><th>Vencimiento</th><th>Estado</th><th>Documentos</th><th></th>
         </tr>
       </thead>
       <tbody>
@@ -47,7 +47,7 @@
             <span class="badge {% if p.estado == 'vencida' %}text-bg-danger{% elif p.estado == 'por_vencer' %}text-bg-warning{% else %}text-bg-success{% endif %}">{{ p.estado_texto }}</span>
           </td>
           <td>
-            {% if p.archivo %}<a href="{{ p.archivo.url }}" target="_blank" rel="noopener">Ver</a>{% else %}<span class="text-muted">—</span>{% endif %}
+            {% include "inmuebles/_adjuntos.html" with adjuntos=p.archivos.all %}
           </td>
           <td class="text-end text-nowrap">
             <a class="btn btn-sm btn-outline-primary" href="{% url 'poliza_update' p.pk %}">Editar</a>

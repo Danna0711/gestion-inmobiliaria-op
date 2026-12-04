@@ -23,7 +23,9 @@ from .forms import (
     BusquedaInmuebleForm, DocumentoSubirForm, FotografiaSubirForm, InmuebleForm, OfertaFormSet,
     ContratoForm, PolizaForm, PropietarioForm,
 )
-from .models import Contrato, Documento, Fotografia, Inmueble, OfertaComercial, Poliza, Propietario
+from .models import (
+    ArchivoContrato, ArchivoPoliza, Contrato, Documento, Fotografia, Inmueble, OfertaComercial, Poliza, Propietario,
+)
 
 
 def polizas_en_alerta():
@@ -38,12 +40,24 @@ def contratos_en_alerta():
     return Contrato.objects.filter(fecha_vencimiento__lte=limite)
 
 
-def _borrar_archivo_reemplazado(modelo, objeto, archivo_anterior):
-    """Si se reemplazó o se quitó el documento al editar, borra el archivo viejo del disco."""
-    anterior = archivo_anterior.name if archivo_anterior else ""
-    nuevo = objeto.archivo.name if objeto.archivo else ""
-    if anterior and anterior != nuevo:
-        archivo_anterior.storage.delete(anterior)
+def _guardar_adjuntos(request, objeto, modelo_archivo, campo, archivos):
+    """Guarda los documentos nuevos de una póliza o un contrato y quita los que se marcaron.
+
+    Los marcados para quitar llegan en la lista «quitar_archivo» (ids) y solo se aceptan
+    si pertenecen a este objeto. Al quitarlos también se borran del disco.
+    """
+    for archivo in archivos:
+        modelo_archivo.objects.create(**{campo: objeto}, archivo=archivo)
+    ids = [i for i in request.POST.getlist("quitar_archivo") if i.isdigit()]
+    for adjunto in modelo_archivo.objects.filter(**{campo: objeto}, pk__in=ids):
+        adjunto.archivo.delete(save=False)
+        adjunto.delete()
+
+
+def _borrar_adjuntos(objeto):
+    """Borra del disco todos los documentos de una póliza o un contrato."""
+    for adjunto in objeto.archivos.all():
+        adjunto.archivo.delete(save=False)
 
 
 # ----------------------------- INMUEBLES -----------------------------
@@ -164,13 +178,13 @@ class InmuebleDetailView(LoginRequiredMixin, DetailView):
         ctx["form_doc"] = DocumentoSubirForm()
         hoy = timezone.localdate()
         polizas = []
-        for p in obj.polizas.order_by("fecha_vencimiento"):
+        for p in obj.polizas.prefetch_related("archivos").order_by("fecha_vencimiento"):
             estado, dias, texto = formato.estado_poliza(p.fecha_vencimiento, hoy)
             polizas.append({"obj": p, "estado": estado, "texto": texto})
         ctx["polizas"] = polizas
         ctx["polizas_alerta"] = sum(1 for p in polizas if p["estado"] != "vigente")
         contratos = []
-        for c in obj.contratos.order_by("fecha_vencimiento"):
+        for c in obj.contratos.prefetch_related("archivos").order_by("fecha_vencimiento"):
             estado, dias, texto = formato.estado_contrato(c.fecha_vencimiento, hoy)
             contratos.append({"obj": c, "estado": estado, "texto": texto})
         ctx["contratos"] = contratos
@@ -251,8 +265,8 @@ def borrar_archivos_de_inmueble(inmueble):
         foto.archivo.delete(save=False)
     for doc in inmueble.documentos.all():
         doc.archivo.delete(save=False)
-    for poliza in inmueble.polizas.exclude(archivo=""):
-        poliza.archivo.delete(save=False)
+    for adjunto in ArchivoPoliza.objects.filter(poliza__inmueble=inmueble):
+        adjunto.archivo.delete(save=False)
 
 
 class InmuebleDeleteView(LoginRequiredMixin, DeleteView):
@@ -490,11 +504,14 @@ class PolizaCreateView(LoginRequiredMixin, _PolizaDestinoMixin, CreateView):
         kwargs["con_inmueble"] = self.inmueble is None
         return kwargs
 
+    @transaction.atomic
     def form_valid(self, form):
         if self.inmueble:
             form.instance.inmueble = self.inmueble
+        respuesta = super().form_valid(form)
+        _guardar_adjuntos(self.request, self.object, ArchivoPoliza, "poliza", form.cleaned_data["archivos"])
         messages.success(self.request, "La póliza se registró correctamente.")
-        return super().form_valid(form)
+        return respuesta
 
     def get_success_url(self):
         return self.destino(self.object.inmueble_id)
@@ -518,10 +535,10 @@ class PolizaUpdateView(LoginRequiredMixin, _PolizaDestinoMixin, UpdateView):
         kwargs["con_inmueble"] = self.object.inmueble_id is None
         return kwargs
 
+    @transaction.atomic
     def form_valid(self, form):
-        archivo_anterior = Poliza.objects.get(pk=self.object.pk).archivo
         respuesta = super().form_valid(form)
-        _borrar_archivo_reemplazado(Poliza, self.object, archivo_anterior)
+        _guardar_adjuntos(self.request, self.object, ArchivoPoliza, "poliza", form.cleaned_data["archivos"])
         messages.success(self.request, "Los cambios de la póliza se guardaron correctamente.")
         return respuesta
 
@@ -542,8 +559,7 @@ class PolizaEliminarView(LoginRequiredMixin, _PolizaDestinoMixin, View):
     def post(self, request, pk):
         poliza = get_object_or_404(Poliza, pk=pk)
         inmueble_pk = poliza.inmueble_id
-        if poliza.archivo:
-            poliza.archivo.delete(save=False)  # borra el archivo del disco
+        _borrar_adjuntos(poliza)  # borra sus documentos del disco
         poliza.delete()
         messages.success(request, "La póliza se eliminó.")
         return redirect(self.destino(inmueble_pk))
@@ -561,7 +577,8 @@ class PolizaAlertasView(LoginRequiredMixin, ListView):
             qs = Poliza.objects.all()
         else:
             qs = polizas_en_alerta()
-        return qs.select_related("inmueble", "inmueble__propietario").order_by("fecha_vencimiento")
+        return (qs.select_related("inmueble", "inmueble__propietario").prefetch_related("archivos")
+                .order_by("fecha_vencimiento"))
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -587,7 +604,7 @@ class ContratoListView(LoginRequiredMixin, ListView):
         q = self.request.GET.get("q", "").strip()
         if q:
             qs = qs.filter(Q(nombre__icontains=q) | Q(inmueble__direccion__icontains=q))
-        return qs.select_related("inmueble").order_by("fecha_vencimiento")
+        return qs.select_related("inmueble").prefetch_related("archivos").order_by("fecha_vencimiento")
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -612,9 +629,12 @@ class ContratoCreateView(LoginRequiredMixin, CreateView):
             inicial["inmueble"] = self.request.GET["inmueble"]
         return inicial
 
+    @transaction.atomic
     def form_valid(self, form):
+        respuesta = super().form_valid(form)
+        _guardar_adjuntos(self.request, self.object, ArchivoContrato, "contrato", form.cleaned_data["archivos"])
         messages.success(self.request, "El contrato se registró correctamente.")
-        return super().form_valid(form)
+        return respuesta
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -628,10 +648,10 @@ class ContratoUpdateView(LoginRequiredMixin, UpdateView):
     template_name = "inmuebles/contrato_form.html"
     success_url = reverse_lazy("contrato_list")
 
+    @transaction.atomic
     def form_valid(self, form):
-        archivo_anterior = Contrato.objects.get(pk=self.object.pk).archivo
         respuesta = super().form_valid(form)
-        _borrar_archivo_reemplazado(Contrato, self.object, archivo_anterior)
+        _guardar_adjuntos(self.request, self.object, ArchivoContrato, "contrato", form.cleaned_data["archivos"])
         messages.success(self.request, "Los cambios del contrato se guardaron correctamente.")
         return respuesta
 
@@ -646,8 +666,7 @@ class ContratoEliminarView(LoginRequiredMixin, View):
 
     def post(self, request, pk):
         contrato = get_object_or_404(Contrato, pk=pk)
-        if contrato.archivo:
-            contrato.archivo.delete(save=False)  # borra el archivo del disco
+        _borrar_adjuntos(contrato)  # borra sus documentos del disco
         contrato.delete()
         messages.success(request, "El contrato se eliminó.")
         return redirect("contrato_list")

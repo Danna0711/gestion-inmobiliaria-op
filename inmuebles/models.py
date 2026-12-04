@@ -177,7 +177,7 @@ class Poliza(models.Model):
     valor = models.DecimalField(max_digits=12, decimal_places=2, verbose_name="Valor de la póliza")
     fecha_vencimiento = models.DateField(verbose_name="Fecha de vencimiento")
     numero_contrato = models.CharField(max_length=50, blank=True, null=True, verbose_name="Número de contrato")
-    archivo = models.FileField(upload_to="inmuebles/polizas/", blank=True, null=True, verbose_name="Documento de la póliza")
+    # Los documentos de la póliza están en ArchivoPoliza: puede tener varios (pedido de la empresa)
 
     class Meta:
         verbose_name = "póliza"
@@ -197,7 +197,7 @@ class Contrato(models.Model):
         Inmueble, on_delete=models.SET_NULL, related_name="contratos", verbose_name="Inmueble",
         blank=True, null=True,
     )
-    archivo = models.FileField(upload_to="contratos/", blank=True, null=True, verbose_name="Documento del contrato")
+    # Los documentos del contrato están en ArchivoContrato: puede tener varios (pedido de la empresa)
     fecha_registro = models.DateTimeField(auto_now_add=True, verbose_name="Fecha de registro")
 
     class Meta:
@@ -229,3 +229,35 @@ class OfertaComercial(models.Model):
 
     def __str__(self):
         return f"{self.titulo or 'Oferta'} - {self.inmueble}"
+
+
+class ArchivoPoliza(models.Model):
+    """Documento adjunto de una póliza. Una póliza puede tener varios."""
+
+    poliza = models.ForeignKey(Poliza, on_delete=models.CASCADE, related_name="archivos", verbose_name="Póliza")
+    archivo = models.FileField(upload_to="inmuebles/polizas/", verbose_name="Documento")
+    fecha_subida = models.DateTimeField(auto_now_add=True, verbose_name="Fecha de carga")
+
+    class Meta:
+        verbose_name = "documento de póliza"
+        verbose_name_plural = "documentos de pólizas"
+        ordering = ["id"]
+
+    def __str__(self):
+        return self.archivo.name.rsplit("/", 1)[-1]
+
+
+class ArchivoContrato(models.Model):
+    """Documento adjunto de un contrato. Un contrato puede tener varios."""
+
+    contrato = models.ForeignKey(Contrato, on_delete=models.CASCADE, related_name="archivos", verbose_name="Contrato")
+    archivo = models.FileField(upload_to="contratos/", verbose_name="Documento")
+    fecha_subida = models.DateTimeField(auto_now_add=True, verbose_name="Fecha de carga")
+
+    class Meta:
+        verbose_name = "documento de contrato"
+        verbose_name_plural = "documentos de contratos"
+        ordering = ["id"]
+
+    def __str__(self):
+        return self.archivo.name.rsplit("/", 1)[-1]

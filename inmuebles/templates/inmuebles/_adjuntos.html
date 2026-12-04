@@ -1,0 +1,1 @@
+{% load formatos %}{% for a in adjuntos %}<a href="{{ a.archivo.url }}" target="_blank" rel="noopener" class="d-block text-truncate" style="max-width:11rem" title="{{ a.archivo.name|basename }}">{{ a.archivo.name|basename }}</a>{% empty %}<span class="text-muted">—</span>{% endfor %}

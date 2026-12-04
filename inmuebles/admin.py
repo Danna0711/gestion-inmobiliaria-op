@@ -16,7 +16,9 @@ def _pesos(valor):
     return format_html('<span style="white-space:nowrap">{}</span>', formato.pesos(valor))
 
 from . import formato
-from .models import Contrato, Documento, Fotografia, Inmueble, OfertaComercial, Poliza, Propietario
+from .models import (
+    ArchivoContrato, ArchivoPoliza, Contrato, Documento, Fotografia, Inmueble, OfertaComercial, Poliza, Propietario,
+)
 
 # ------------------------------ Identidad del panel ------------------------------
 admin.site.site_header = "OP Agente Inmobiliario"
@@ -86,7 +88,8 @@ class DocumentoInline(admin.TabularInline):
 class PolizaInline(admin.TabularInline):
     model = Poliza
     extra = 0
-    fields = ("nombre_poliza", "numero_contrato", "valor", "fecha_vencimiento", "archivo")
+    fields = ("nombre_poliza", "numero_contrato", "valor", "fecha_vencimiento")
+    show_change_link = True  # los documentos de cada póliza se manejan en su propia pantalla
 
 
 @admin.register(Inmueble)
@@ -155,8 +158,21 @@ class InmuebleAdmin(admin.ModelAdmin):
 
 # ------------------------------- Pólizas y ofertas -------------------------------
 
+class ArchivoPolizaInline(admin.TabularInline):
+    model = ArchivoPoliza
+    extra = 1
+    fields = ("archivo",)
+
+
+class ArchivoContratoInline(admin.TabularInline):
+    model = ArchivoContrato
+    extra = 1
+    fields = ("archivo",)
+
+
 @admin.register(Poliza)
 class PolizaAdmin(admin.ModelAdmin):
+    inlines = [ArchivoPolizaInline]
     list_display = ("nombre_poliza", "inmueble", "tomador", "numero_contrato", "valor_en_pesos", "fecha_vencimiento", "estado")
     search_fields = ("nombre_poliza", "numero_contrato", "tomador", "inmueble__direccion")
     list_select_related = ("inmueble",)
@@ -210,6 +226,7 @@ class FotografiaAdmin(admin.ModelAdmin):
 
 @admin.register(Contrato)
 class ContratoAdmin(admin.ModelAdmin):
+    inlines = [ArchivoContratoInline]
     list_display = ("nombre", "inmueble", "fecha_vencimiento", "estado")
     search_fields = ("nombre", "inmueble__direccion")
     list_select_related = ("inmueble",)

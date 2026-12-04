@@ -14,9 +14,11 @@
             {{ campo.label }}{% if campo.field.required %} <span class="text-danger">*</span>{% endif %}
           </label>
           {{ campo }}
+          {% if campo.help_text %}<div class="form-text">{{ campo.help_text }}</div>{% endif %}
           {% for error in campo.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
         </div>
       {% endfor %}
+      {% if object %}{% include "inmuebles/_adjuntos_actuales.html" with adjuntos=object.archivos.all %}{% endif %}
       <div class="d-flex gap-2">
         <button class="btn btn-primary" type="submit">Guardar</button>
         <a class="btn btn-outline-secondary" href="{{ volver }}">Cancelar</a>
